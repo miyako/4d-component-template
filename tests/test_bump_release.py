@@ -326,6 +326,33 @@ class BumpReleaseTests(unittest.TestCase):
         self.assertIn('set(CLI_VERSION "2.3.4")', cmake.read_text())
         self.assertIn("VERSION 3.16", cmake.read_text())
 
+    def test_version_response_feature_cases_follow_the_bump(self):
+        # A feature whose host cases include the CLI's version response
+        # (miyako/tabularis-4d) must not be left expecting the old version.
+        self.configure()
+        path = self.root / "tests/host/contract.json"
+        contract = json.loads(path.read_text())
+        greeting = json.loads(json.dumps(contract["feature"]["cases"][0]))
+        contract["feature"]["cases"].append({
+            "stdout": '{"protocol":1,"version":"0.1.0","modes":["plugin"]}\n', "stderr": "", "exitCode": 0,
+            "value": {"protocol": 1, "version": "0.1.0", "modes": ["plugin"]}})
+        path.write_text(json.dumps(contract, indent=2) + "\n")
+        bump_release.apply(self.root, "0.2.0")
+        cases = json.loads(path.read_text())["feature"]["cases"]
+        self.assertEqual(cases[0], greeting)  # non-version cases are untouched
+        self.assertEqual(cases[-1]["stdout"], '{"protocol":1,"version":"0.2.0","modes":["plugin"]}\n')
+        self.assertEqual(cases[-1]["value"], {"protocol": 1, "version": "0.2.0", "modes": ["plugin"]})
+        # An inconsistent version in such a case fails before any write.
+        cases[-1]["value"]["version"] = "9.9.9"
+        cases[-1]["stdout"] = '{"protocol":1,"version":"9.9.9","modes":["plugin"]}\n'
+        contract = json.loads(path.read_text())
+        contract["feature"]["cases"] = cases
+        path.write_text(json.dumps(contract, indent=2) + "\n")
+        before = self.snapshot()
+        with self.assertRaises(ValueError):
+            bump_release.apply(self.root, "0.3.0")
+        self.assertEqual(before, self.snapshot())
+
     def test_malformed_contract_and_duplicate_metadata_fail_without_writes(self):
         self.configure()
         for relative, edit in (

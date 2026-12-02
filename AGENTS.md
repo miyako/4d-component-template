@@ -237,6 +237,10 @@ limitations and distinguish empirical samples from guarantees.
 checks. `feature.casesPath` is a JSON pointer (initially `/cases`), and
 `feature.cases` declares exact expected `stdout`, `stderr`, `exitCode` and decoded
 `value` fields. Replace the greeting expectations with the feature's real cases.
+A case whose `stdout` is the CLI's version response (`{"protocol":1,"version":…}`,
+e.g. a `--version` or `describe` probe) carries the component version: **Bump
+version** rewrites such cases and their `value` with the other version surfaces,
+so keep them exact rather than hand-editing them after a bump.
 For nondeterministic output, add appropriate real host semantic checks and use
 the registry's supported assertions rather than pretending random output is a
 fixed vector; extend validation deliberately if the contract cannot express
@@ -335,6 +339,10 @@ generic build/host runner merely to accommodate random output.
   its numeric protocol version. Do not combine the guard and comparison with OR.
 * Native Windows target is explicitly `Windows-x64`; never infer CPU
   architecture from freeform processor names. Native Windows ARM64 is unsupported.
+* A component that listens on a TCP port must not default to 4D's own ports:
+  19812 (SQL server), 19813 (client/server application server) and 19814.
+  Choose a default outside that range and below the OS ephemeral ranges
+  (under 32768), and let callers pass port `0`.
 * This starter is synchronous, with a finite 30-second timeout. Async work needs
   `CALL WORKER`, a live worker process, isolated per-call state, cancellation
   queue clearing and context pruning. Do not retrofit a shared unsafe PID map.
@@ -389,9 +397,12 @@ Resource assembly requires both macOS slices and Windows x64:
 python3 scripts/ci_config.py assemble --root .
 ```
 
-The genuine lipo verification order is:
-`lipo <universal-file> -verify_arch x86_64 arm64`, **not**
-`lipo -verify_arch x86_64 arm64 <file>`. Create with
+The genuine lipo verification order is file first, **one architecture per
+call**: `lipo <universal-file> -verify_arch x86_64`, then
+`lipo <universal-file> -verify_arch arm64`. Not
+`lipo -verify_arch x86_64 arm64 <file>`; and on macOS 27
+`lipo <file> -verify_arch x86_64 arm64` also fails ("-verify_arch requires
+exactly one input file"). Create with
 `lipo -create <intel-file> <arm-file> -output <universal-file>`.
 Check native dynamic dependencies and preserve executable ZIP modes.
 
@@ -657,6 +668,10 @@ jobs, successful compilation, or a file's presence cannot self-approve a ZIP.
 Tool4d host evidence does not establish normal IDE/Server loading or Dependency
 Manager installation.
 
+Check that a pull request is still open before pushing follow-up commits to
+its branch: commits pushed after it merged do not reach the default branch and
+need a new pull request.
+
 Advance on workflow/agent completion notifications. Read the identified run
 once when relevant completion arrives; inspect the failed phase's preserved
 reports rather than re-running successful phases speculatively. If no
@@ -856,6 +871,11 @@ data URI is the byte-identical PNG: **PNG-in-SVG**, not the reverse. Never renam
 SVG to PNG. `scripts/generate_icons.py` validates both and copies them into the
 component's `Resources/`; `ci_config.py assemble` runs the same copy during the
 build, and `--check` fails CI when the committed Resources copies are stale.
+`package_component.py` refuses to package a component without both icons:
+4D's Dependency manager and the 4D Corner list display `Resources/logo.svg`
+(preferred) or `logo.png`. The checks validate the format, not the artwork, so
+look at the icon before a release (a misspelled name in the artwork once
+shipped); a published release cannot be corrected in place.
 
 The scaffold is MIT; retain its copyright/license. Review all bundled tools,
 static libraries and language runtimes separately and include required notices

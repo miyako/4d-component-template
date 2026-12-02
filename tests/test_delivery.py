@@ -148,7 +148,7 @@ class DeliveryTests(unittest.TestCase):
                              ["macos-15-intel", "macos-15", "windows-2022"])
             self.assertEqual({entry["language"] for entry in entries}, {language})
 
-    def test_assembly_places_file_before_variadic_verify_arch_option(self):
+    def test_assembly_verifies_each_architecture_after_the_file(self):
         inputs = []
         for target in ci_config.TARGETS:
             filename = self.config["cli"] + (".exe" if target == "windows-x64" else "")
@@ -165,7 +165,8 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(run.call_args_list, [
             unittest.mock.call(["lipo", "-create", str(inputs[0]), str(inputs[1]),
                                 "-output", str(self.mac)], check=True),
-            unittest.mock.call(["lipo", str(self.mac), "-verify_arch", "x86_64", "arm64"], check=True),
+            unittest.mock.call(["lipo", str(self.mac), "-verify_arch", "x86_64"], check=True),
+            unittest.mock.call(["lipo", str(self.mac), "-verify_arch", "arm64"], check=True),
         ])
         self.assertEqual(destination, self.mac.parent.parent)
         self.assertEqual(self.mac.stat().st_mode & 0o777, 0o755)
@@ -250,6 +251,23 @@ class DeliveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing regular native resource"):
                 self.package()
             resource.write_bytes(content)
+
+    def test_missing_or_empty_component_icon_fails(self):
+        for name in ("logo.svg", "logo.png"):
+            logo = self.component / "Resources" / name
+            original = logo.read_bytes()
+            for empty in (False, True):
+                if empty:
+                    logo.write_bytes(b"")
+                else:
+                    logo.unlink()
+                with self.subTest(name=name, empty=empty), self.assertRaisesRegex(ValueError, "component icon"):
+                    self.package()
+                logo.write_bytes(original)
+        with zipfile.ZipFile(self.package()) as archive:
+            names = archive.namelist()
+        self.assertTrue(any(name.endswith("/Resources/logo.svg") for name in names), names)
+        self.assertTrue(any(name.endswith("/Resources/logo.png") for name in names), names)
 
     def test_selected_runtime_notice_missing_or_empty_fails(self):
         notice = self.component / "Resources/licenses/Go-LICENSE.txt"

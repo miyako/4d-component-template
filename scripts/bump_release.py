@@ -234,6 +234,22 @@ def plan(root, version, repository=None):
                         else:
                             assertion["equals"] = payload(value)
                         seen += 1
+            # Exact feature cases whose output is the CLI's version response
+            # (a feature that exposes --version or a describe probe as a host
+            # case) carry the version too; leaving them stale fails Build's
+            # host acceptance with "host feature case mismatch: stdout".
+            for case in contract["feature"].get("cases", []):
+                stdout = case.get("stdout") if isinstance(case, dict) else None
+                try:
+                    decoded = parse_json(stdout) if isinstance(stdout, str) else None
+                except json.JSONDecodeError:
+                    decoded = None
+                if not (isinstance(decoded, dict) and "version" in decoded and decoded.get("protocol") == 1):
+                    continue
+                case["stdout"] = payload(stdout)
+                if isinstance(case.get("value"), dict) and "version" in case["value"]:
+                    case["value"] = payload(case["value"])
+                seen += 1
         else:
             for case in contract["cases"]:
                 if case.get("args") == ["--version"]:
