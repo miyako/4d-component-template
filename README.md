@@ -308,9 +308,11 @@ Use your native target: `macos-x64`, `macos-arm64`, `windows-x64`.
 CI builds/tests only the selected language in native hosted jobs, uploads
 same-commit binaries and combines macOS slices using `lipo`.
 CI executable artifacts are **not compiled component releases**.
-The correct architecture verification order is
-`lipo <universal-file> -verify_arch x86_64 arm64`; do not put the filename after
-the architecture list or mix resources from different source revisions.
+Architecture verification puts the file first and checks one architecture per
+call (`lipo <universal-file> -verify_arch x86_64`, then `arm64`): macOS 27
+`lipo` rejects several architectures after `-verify_arch`. Do not put the
+filename after the architecture list or mix resources from different source
+revisions.
 
 ### Real 4D tooling and configuration
 

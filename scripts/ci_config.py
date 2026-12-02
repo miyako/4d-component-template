@@ -108,7 +108,10 @@ def assemble(root=ROOT):
     mac.parent.mkdir(parents=True, exist_ok=True)
     windows.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["lipo", "-create", str(inputs[0]), str(inputs[1]), "-output", str(mac)], check=True)
-    subprocess.run(["lipo", str(mac), "-verify_arch", "x86_64", "arm64"], check=True)
+    # One architecture per call: lipo on macOS 27 parses a second architecture
+    # after -verify_arch as another input file ("requires exactly one input file").
+    for arch in ("x86_64", "arm64"):
+        subprocess.run(["lipo", str(mac), "-verify_arch", arch], check=True)
     mac.chmod(0o755)
     shutil.copyfile(inputs[2], windows)
     windows.chmod(0o755)
