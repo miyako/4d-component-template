@@ -337,6 +337,25 @@ generic build/host runner merely to accommodate random output.
   4D Boolean expressions do not safely short-circuit type-sensitive operations:
   validate `Value type(payload.protocol)` in a separate `If` before comparing
   its numeric protocol version. Do not combine the guard and comparison with OR.
+* Never locate the bundled executable through `Application file`: it is empty
+  under `tool4d`, so `Folder(Application file; fk platform path)` raises
+  `tool4d.FiFo [3] A valid posix path was expected.` before the fixture can log
+  anything, and the run exits with no output. `_CLI` resolves the virtual
+  `/RESOURCES/bin` path and accepts only a CLI basename, never a path; a helper
+  that discovers its own bundle through `Application file` fails headlessly.
+* `QUIT 4D` is queued for the end of the current method, not an abort. A guard
+  that reports a failure and quits still executes the code it was guarding, so
+  the first error arrives buried in a cascade of later ones. End the method, or
+  let the failure branch fall out of the last `Else`, and keep `QUIT 4D` at the
+  bottom of `Smoke`.
+* A run that exits non-zero with empty stdout and **no** status file died before
+  `Smoke` wrote `phase:"starting"`: while 4D handled `--project` /
+  `--user-param`, or while `Smoke` read the request file, parsed its JSON or
+  built the status path. That is the argument layer, not component code. Check
+  each path's form for its consumer first (native separators for `--project`;
+  for `File()`, the constructor's path kind as described above: `fk posix path`
+  on macOS, `fk platform path` on Windows), then
+  `Project/Sources/dependencies.json`.
 * Native Windows target is explicitly `Windows-x64`; never infer CPU
   architecture from freeform processor names. Native Windows ARM64 is unsupported.
 * A component that listens on a TCP port must not default to 4D's own ports:
