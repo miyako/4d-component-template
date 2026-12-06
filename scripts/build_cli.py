@@ -133,7 +133,11 @@ def build(root, target, language=None, cross=False):
         subprocess.run(command, cwd=source, env=env, check=True, timeout=600)
     if target == native:
         if selected == "go":
-            subprocess.run(["go", "test", "./..."], cwd=source, env=env, check=True, timeout=600)
+            # The race detector requires cgo; the static build env above
+            # (CGO_ENABLED=0) must not leak into the test run.
+            test_env = dict(env, CGO_ENABLED="1")
+            subprocess.run(["go", "test", "-race", "-count=1", "./..."],
+                           cwd=source, env=test_env, check=True, timeout=600)
         elif selected == "rust":
             subprocess.run(["cargo", "test", "--release", "--locked"], cwd=source, env=env, check=True, timeout=600)
         elif (output / "cmake/CTestTestfile.cmake").is_file():
