@@ -58,6 +58,11 @@ jobs:
       CLI_TARGET: ${{ matrix.target }}
       CLI_LANGUAGE: ${{ matrix.language }}
     steps:
+      # Windows runners default to core.autocrlf=true, which checks out CRLF
+      # and breaks line-ending-sensitive checks (gofmt, fmt, clang-format).
+      - name: Disable autocrlf
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_sha || github.sha }}

@@ -64,7 +64,9 @@ def smoke_test(executable, version, contract, prefix=()):
                 except (UnicodeDecodeError, re.error) as error:
                     raise ValueError("invalid UTF-8 stream or contract regex: " + str(error)) from error
             return actual == expected(field)
-        result = subprocess.run([*prefix, str(executable), *case["args"]], capture_output=True, timeout=20)
+        result = subprocess.run([*prefix, str(executable), *case["args"]],
+                                input=case.get("stdin", "").encode("utf-8"),
+                                capture_output=True, timeout=20)
         if (result.returncode != case["exitCode"] or not stream_matches("stdout", result.stdout)
                 or not stream_matches("stderr", result.stderr)):
             raise ValueError(f"CLI contract failed: {case['args']!r}: {result!r}")
@@ -133,7 +135,11 @@ def build(root, target, language=None, cross=False):
         subprocess.run(command, cwd=source, env=env, check=True, timeout=600)
     if target == native:
         if selected == "go":
-            subprocess.run(["go", "test", "./..."], cwd=source, env=env, check=True, timeout=600)
+            # The race detector requires cgo; the static build env above
+            # (CGO_ENABLED=0) must not leak into the test run.
+            test_env = dict(env, CGO_ENABLED="1")
+            subprocess.run(["go", "test", "-race", "-count=1", "./..."],
+                           cwd=source, env=test_env, check=True, timeout=600)
         elif selected == "rust":
             subprocess.run(["cargo", "test", "--release", "--locked"], cwd=source, env=env, check=True, timeout=600)
         elif (output / "cmake/CTestTestfile.cmake").is_file():
