@@ -64,7 +64,9 @@ def smoke_test(executable, version, contract, prefix=()):
                 except (UnicodeDecodeError, re.error) as error:
                     raise ValueError("invalid UTF-8 stream or contract regex: " + str(error)) from error
             return actual == expected(field)
-        result = subprocess.run([*prefix, str(executable), *case["args"]], capture_output=True, timeout=20)
+        result = subprocess.run([*prefix, str(executable), *case["args"]],
+                                input=case.get("stdin", "").encode("utf-8"),
+                                capture_output=True, timeout=20)
         if (result.returncode != case["exitCode"] or not stream_matches("stdout", result.stdout)
                 or not stream_matches("stderr", result.stderr)):
             raise ValueError(f"CLI contract failed: {case['args']!r}: {result!r}")
