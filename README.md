@@ -22,8 +22,8 @@ session discovery/invocation. In Copilot CLI, `/skills reload` and
 `/skills info 4d-cli-component` inspect discovery; these are slash commands, not
 shell commands. Read the playbook directly if the client does not load the skill.
 
-The playbook includes a [November 1, 2026 UUIDv7 adoption case study](AGENTS.md#uuid-adoption-case-study--november-1-2026)
-with real source/compiled host validation and explicit limitations.
+Follow the dedicated [workflow-building phase](AGENTS.md#workflow-adoption-and-reference-boundaries)
+after initialization; inherited YAML alone does not complete repository setup.
 
 ## Use this template
 
@@ -77,6 +77,44 @@ python3 scripts/workflow_contract.py --root .
 
 See [the enforced `workflow-contract.json` configuration](AGENTS.md#enforced-generated-contract-and-bounded-configuration)
 and [release entry points and handoff rules](AGENTS.md#release-entry-points-handoff-and-bounded-waiting).
+
+### Workflow setup is an adoption gate
+
+Keep exactly **Build**, **Bump version**, **CI**, with files `build.yml`,
+`bump-version.yml`, `ci.yml`. Compare the
+[component reference](https://github.com/miyako/shadow/actions) and
+[CLI/dependency reference](https://github.com/miyako/docling-4d/actions)
+semantically, not by copying their YAML: the
+[playbook comparison](AGENTS.md#workflow-adoption-and-reference-boundaries)
+explains their differences and separates standalone CLI and component duties.
+Preserve immutable Build provenance, nonpublishing CI and source-only Bump
+version; the three names do not imply automatic chaining.
+
+An initialized destination with an Apple release workflow must have the six
+repository Actions secret names listed below **even when its current signing
+policy is unsigned**. Initialization cannot inherit/provision them. After
+the workflow files reach the default branch through authorized review, run:
+
+```sh
+python3 scripts/workflow_contract.py --root . --repository OWNER/REPOSITORY
+```
+
+This opt-in read-only check validates local semantics/checkout origin, the canonical
+GitHub repository, exactly three active registered workflows, default-branch
+workflow blob hashes matching local files and the six secret names/timestamps.
+Missing/renamed/disabled/extra/stale workflows or missing
+secret names produce failed JSON and exit 2; access errors fail explicitly.
+Without `--repository`, validation stays offline, including in ordinary CI.
+The live report separates `workflow_setup_ready` from `release_ready:false`;
+names cannot prove credential validity, signing or runtime acceptance.
+Matching workflow files do not establish runtime acceptance of the full local revision.
+
+Use the [user-owned credential setup guide](AGENTS.md#user-owned-credential-setup-and-reuse)
+and the bundled helper in the user's terminal, then repeat the name-only check.
+Agents never read/upload credential values or execute Keychain/setup commands.
+Missing names leave setup incomplete, not silently optional or bypassed by an
+unsigned release. Local unsigned acceptance and nonpublishing CI still need no
+credentials. Setup does not change signing policy or authorize publication.
 
 ## Requirements and specifications
 
@@ -516,8 +554,9 @@ unsigned; malformed policy fails closed. To sign every version without editing
 the policy per release, set the list to exactly `["*"]` (it cannot be mixed with
 versions). The policy gate accesses no
 secrets and emits `apple_signing`; only its signed branch receives the
-credentials below. Unsigned CI/local acceptance and unsigned publication need
-none of them. Registering credentials alone does not change the policy.
+credentials below. Unsigned CI/local acceptance and unsigned publication do not consume
+them, but complete workflow setup still requires all six names.
+Registering credentials alone does not change the policy.
 
 Follow the canonical [user-owned credential setup and reuse guide](AGENTS.md#user-owned-credential-setup-and-reuse)
 before configuring signed releases. It includes the bundled
@@ -584,28 +623,19 @@ signing validation on other destinations remain separate observations.
 Gatekeeper/quarantine can block unsigned downloads; no runtime trust bypass or
 silent unsigned fallback is supplied.
 
-The signing implementation and its mocked vendor-tool regressions originate from
-MIT-licensed [miyako/UuidTest commit 7e0cfab](https://github.com/miyako/UuidTest/tree/7e0cfab983a582994e12c79c09aa47a205ea4bfc).
-Its [actual v0.1.0 release run](https://github.com/miyako/UuidTest/actions/runs/41270374443)
-executed signing, notarization, stapling and exact final ZIP host acceptance.
-The [public signing proof](https://github.com/miyako/UuidTest/releases/download/v0.1.0/UuidTest-signing.json)
-records `Accepted`; its original writer also verified public download hashes,
-strict signatures/stapling and actual downloaded ZIP host loading. This is
-evidence for that helper/revision/destination, not a claim that this uninitialized
-template or every adopter was signed or validated on every native platform.
-
 ### Lifecycle checklist
 
 Create the destination with **Use this template**, initialize its exact name and
 one selected language, then replace the feature/API/docs/CLI and host contracts.
 Commit the feature, notices and pinned dependencies. Set the generated
-repository's **FOURD_ENABLED=true** variable; choose unsigned policy or commit
-a signed version and register its six secrets. Run **CI → Run workflow** to
+repository's **FOURD_ENABLED=true** variable; complete the workflow/secret-name
+setup gate above and report effective unsigned or signed policy separately.
+Run **CI → Run workflow** to
 inspect the compiled ZIP/evidence without publication. After approval, run
 **Bump version → Run workflow**, explicitly selecting the destination branch
 and patch/minor/major. It validates and commits synchronized source metadata
 only; merge that commit to main if needed. Separately authorize
-**Build → Run workflow** on **main**, with only optional signing escalation.
+**Build → Run workflow** on **main**, with no inputs and signing from policy.
 Build derives the version from synchronized source at immutable dispatch
 `github.sha`, preflights source/collisions/main ancestry, and builds/tests that
 same full SHA through CI, acceptance and publication. It creates the tag/release

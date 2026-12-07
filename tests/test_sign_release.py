@@ -89,7 +89,7 @@ class FakeTools:
             if action == "--force":
                 path.write_bytes(path.read_bytes() + b"signature")
                 if self.immutable_change and path.suffix != ".dmg":
-                    (path.parents[3] / "Resources/bin/Windows/uuid-test.exe").write_bytes(b"changed")
+                    (path.parents[3] / "Resources/bin/Windows/adoption-cli.exe").write_bytes(b"changed")
             elif action == "--display":
                 out = ""
                 err = ("Authority=Developer ID Application: Private Identity\n"
@@ -100,26 +100,26 @@ class FakeTools:
         elif args[0] == signing.HDIUTIL:
             if action == "create":
                 self.payload = Path(args[args.index("-srcfolder") + 1])
-                assert [path.name for path in self.payload.iterdir()] == ["UuidTest.4dbase"]
+                assert [path.name for path in self.payload.iterdir()] == ["AdoptionTest.4dbase"]
                 Path(args[-1]).write_bytes(b"synthetic DMG")
             elif action == "attach":
                 self.mount = Path(args[args.index("-mountpoint") + 1])
-                shutil.copytree(self.payload / "UuidTest.4dbase", self.mount / "UuidTest.4dbase")
+                shutil.copytree(self.payload / "AdoptionTest.4dbase", self.mount / "AdoptionTest.4dbase")
                 if self.mutate_mount:
-                    (self.mount / "UuidTest.4dbase/Resources/bin/Windows/uuid-test.exe").write_bytes(b"tampered")
+                    (self.mount / "AdoptionTest.4dbase/Resources/bin/Windows/adoption-cli.exe").write_bytes(b"tampered")
                 report = [] if self.malformed_mount else {"system-entities": [{"mount-point": str(self.mount)}]}
                 out = plistlib.dumps(report).decode()
             elif action == "detach":
-                if self.mount is None or not (self.mount / "UuidTest.4dbase").exists():
+                if self.mount is None or not (self.mount / "AdoptionTest.4dbase").exists():
                     return subprocess.CompletedProcess(args, 1, "", "not mounted")
-                shutil.rmtree(self.mount / "UuidTest.4dbase")
+                shutil.rmtree(self.mount / "AdoptionTest.4dbase")
         elif args[0] == signing.XCRUN:
             if args[1:3] == ["notarytool", "submit"]:
                 assert kwargs["timeout"] == 1860
                 out = json.dumps({"id": self.identifier, "status": self.status})
             elif args[1:3] == ["notarytool", "log"]:
                 out = json.dumps({"issues": [{
-                    "severity": "error", "path": "UuidTest/secret/" + self.secrets["NOTARYTOOL_APPLE_ID"],
+                    "severity": "error", "path": "AdoptionTest/secret/" + self.secrets["NOTARYTOOL_APPLE_ID"],
                     "message": "bad signature " + self.secrets["NOTARYTOOL_PASSWORD"],
                     "code": 4000, "private": "not for publication",
                 }]})
@@ -136,17 +136,17 @@ class SigningTests(unittest.TestCase):
         self.addCleanup(fixture.doCleanups)
         self.root = fixture.root
         old = fixture.component
-        component = old.with_name("UuidTest")
+        component = old.with_name("AdoptionTest")
         old.rename(component)
-        (component / "Project/example-component.4DProject").rename(component / "Project/UuidTest.4DProject")
-        (component / "Resources/bin/macOS/example-cli").rename(component / "Resources/bin/macOS/uuid-test")
-        (component / "Resources/bin/Windows/example-cli.exe").rename(component / "Resources/bin/Windows/uuid-test.exe")
+        (component / "Project/example-component.4DProject").rename(component / "Project/AdoptionTest.4DProject")
+        (component / "Resources/bin/macOS/example-cli").rename(component / "Resources/bin/macOS/adoption-cli")
+        (component / "Resources/bin/Windows/example-cli.exe").rename(component / "Resources/bin/Windows/adoption-cli.exe")
         (component / "Project/Sources/settings.4DSettings").write_text(
-            '<preferences><com.4d><general component_classStore_name="UuidTest"/></com.4d></preferences>')
-        (component / "Project/Sources/catalog.4DCatalog").write_text('<base name="UuidTest"/>')
-        fixture.config.update(repository="UuidTest", namespace="UuidTest", cli="uuid-test")
+            '<preferences><com.4d><general component_classStore_name="AdoptionTest"/></com.4d></preferences>')
+        (component / "Project/Sources/catalog.4DCatalog").write_text('<base name="AdoptionTest"/>')
+        fixture.config.update(repository="AdoptionTest", namespace="AdoptionTest", cli="adoption-cli")
         fixture.component = component
-        fixture.project = component / "Project/UuidTest.4DProject"
+        fixture.project = component / "Project/AdoptionTest.4DProject"
         fixture.status["project"] = fixture.project.relative_to(self.root).as_posix()
         fixture.write_config()
         library = component / "Libraries/lib4d-arm64.dylib"
@@ -156,7 +156,7 @@ class SigningTests(unittest.TestCase):
         self.policy = self.root / "release-policy.json"
         self.policy.write_text('{"schema":1,"apple_notarized_versions":["0.1.0"]}')
         self.unsigned = package_component.package(
-            self.root, repository="miyako/UuidTest", tag="0.1.0")
+            self.root, repository="miyako/AdoptionTest", tag="0.1.0")
         self.original_zip = self.unsigned.read_bytes()
         self.source_snapshot = signing.snapshot(component)
         self.env = {
@@ -166,7 +166,7 @@ class SigningTests(unittest.TestCase):
         self.env["NOTARYTOOL_TEAM_ID"] = TEAM
         self.env["APPLE_DEVELOPER_ID_CERTIFICATE"] = base64.b64encode(
             b"synthetic not-a-real-p12").decode()
-        self.env.update(GITHUB_ACTIONS="true", GITHUB_REPOSITORY="miyako/UuidTest",
+        self.env.update(GITHUB_ACTIONS="true", GITHUB_REPOSITORY="miyako/AdoptionTest",
                         GITHUB_REF_NAME="0.1.0", GITHUB_SHA="a" * 40)
         self.secrets = {name: self.env[name] for name in signing.SECRET_NAMES}
         self.tools = FakeTools(self.secrets)
@@ -181,8 +181,8 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(list((self.root / "build").glob("apple-signing-*")), [])
         self.assertEqual(signing.snapshot(self.fixture.component), self.source_snapshot)
         self.assertEqual(self.unsigned.read_bytes(), self.original_zip)
-        self.assertFalse((self.root / "dist/UuidTest.dmg").exists())
-        self.assertFalse((self.root / "dist/UuidTest-signing.json").exists())
+        self.assertFalse((self.root / "dist/AdoptionTest.dmg").exists())
+        self.assertFalse((self.root / "dist/AdoptionTest-signing.json").exists())
 
     def assert_no_leak(self, text):
         for value in self.secrets.values():
@@ -516,7 +516,7 @@ class SigningTests(unittest.TestCase):
             self.sign()
         self.fixture.write_status()
         with zipfile.ZipFile(self.unsigned, "a") as packed:
-            packed.writestr("UuidTest.4dbase/Resources/extra", b"unbound")
+            packed.writestr("AdoptionTest.4dbase/Resources/extra", b"unbound")
         with self.assertRaisesRegex(ValueError, "unsigned ZIP does not match"):
             self.sign()
         self.assertEqual(self.tools.calls, [[signing.GIT, "rev-parse", "HEAD"]])
@@ -532,7 +532,7 @@ class SigningTests(unittest.TestCase):
     def test_final_zip_from_mounted_container_and_minimal_signing_order(self):
         with patch.object(signing, "snapshot", wraps=signing.snapshot) as snapshots:
             proof = self.sign()
-        self.assertTrue(any("mount/UuidTest.4dbase" in str(call.args[0]) for call in snapshots.call_args_list))
+        self.assertTrue(any("mount/AdoptionTest.4dbase" in str(call.args[0]) for call in snapshots.call_args_list))
         calls = self.tools.calls
         imported = next(args for args in calls if args[1] == "import")
         self.assertIn("-T", imported)
@@ -587,21 +587,21 @@ class SigningTests(unittest.TestCase):
         self.assert_no_leak(json.dumps(proof))
         self.assertNotIn("Private Identity", json.dumps(proof))
         self.assertEqual(proof["zip"]["sha256"], signing.sha256(self.unsigned))
-        self.assertEqual(proof["dmg"]["sha256"], signing.sha256(self.root / "dist/UuidTest.dmg"))
+        self.assertEqual(proof["dmg"]["sha256"], signing.sha256(self.root / "dist/AdoptionTest.dmg"))
         with zipfile.ZipFile(self.unsigned) as packed:
-            self.assertIn("UuidTest.4dbase/", packed.namelist())
-            self.assertIn("UuidTest.4dbase/Resources/bin/macOS/", packed.namelist())
-            cli = packed.getinfo("UuidTest.4dbase/Resources/bin/macOS/uuid-test")
+            self.assertIn("AdoptionTest.4dbase/", packed.namelist())
+            self.assertIn("AdoptionTest.4dbase/Resources/bin/macOS/", packed.namelist())
+            cli = packed.getinfo("AdoptionTest.4dbase/Resources/bin/macOS/adoption-cli")
             self.assertEqual((cli.external_attr >> 16) & 0o777, 0o755)
-            self.assertEqual(packed.read("UuidTest.4dbase/Resources/bin/Windows/uuid-test.exe"),
+            self.assertEqual(packed.read("AdoptionTest.4dbase/Resources/bin/Windows/adoption-cli.exe"),
                              delivery.synthetic_pe())
-            nested = packed.read("UuidTest.4dbase/UuidTest.4DZ")
+            nested = packed.read("AdoptionTest.4dbase/AdoptionTest.4DZ")
             with zipfile.ZipFile(io.BytesIO(self.original_zip)) as old:
-                self.assertEqual(nested, old.read("UuidTest.4dbase/UuidTest.4DZ"))
+                self.assertEqual(nested, old.read("AdoptionTest.4dbase/AdoptionTest.4DZ"))
             with zipfile.ZipFile(io.BytesIO(nested)) as project:
-                self.assertIn("Project/UuidTest.4DProject", project.namelist())
+                self.assertIn("Project/AdoptionTest.4DProject", project.namelist())
                 self.assertFalse(any(name.lower().endswith(".4dm") for name in project.namelist()))
-        self.assertEqual(json.loads((self.root / "dist/UuidTest-signing.json").read_text()), proof)
+        self.assertEqual(json.loads((self.root / "dist/AdoptionTest-signing.json").read_text()), proof)
 
     def test_detach_force_retry_and_failure_report(self):
         commands = signing.Commands(self.env, self.secrets)
@@ -620,7 +620,7 @@ class SigningTests(unittest.TestCase):
             if self.tools.mount is not None and path.parent.name == "payload":
                 # After the equality check's read, destroy the staged CLI. Only
                 # the final mounted container remains a valid archive source.
-                cli = path / "Resources/bin/macOS/uuid-test"
+                cli = path / "Resources/bin/macOS/adoption-cli"
                 cli.write_bytes(b"staging tree is not the final release source")
                 poisoned.append(cli)
             return entries
@@ -628,7 +628,7 @@ class SigningTests(unittest.TestCase):
             self.sign()
         self.assertEqual(len(poisoned), 1)
         with zipfile.ZipFile(self.unsigned) as archive:
-            self.assertEqual(archive.read("UuidTest.4dbase/Resources/bin/macOS/uuid-test"),
+            self.assertEqual(archive.read("AdoptionTest.4dbase/Resources/bin/macOS/adoption-cli"),
                              delivery.synthetic_universal() + b"signature")
 
 

@@ -1,12 +1,12 @@
 ---
 name: 4d-cli-component
-description: WHEN TO USE - select the CLI-backed component versus host-installed native 4D plug-in architecture; create or adapt a real 4D component wrapping a Go, Rust or C++ CLI from this template; initialize an exact destination repository; change a feature class or namespace; replace Greeting with a feature API; diagnose SystemWorker quoting and errors; compile locally with free pinned tool4d; run source and compiled host tests; guide user-owned optional signing credential setup; or package and assess release readiness.
+description: WHEN TO USE - select the CLI-backed component versus host-installed native 4D plug-in architecture; create or adapt a real 4D component wrapping a Go, Rust or C++ CLI from this template; initialize an exact destination repository; build or audit its Build, Bump version and CI workflows and required repository-secret setup; change a feature class or namespace; replace Greeting with a feature API; diagnose SystemWorker quoting and errors; compile locally with free pinned tool4d; run source and compiled host tests; guide user-owned signing credential setup; or package and assess release readiness.
 ---
 
 # 4D CLI component adoption and acceptance
 
 Read the repository root `AGENTS.md` first: it is the canonical detailed
-THINK/ASK → RUN playbook, including stop rules and the dated UUID case study.
+THINK/ASK → RUN playbook, including stop rules and workflow adoption gates.
 Then read `README.md`, `template.json`, class documentation and relevant
 scripts/tests. Resolve all paths below from the repository root, not this folder.
 
@@ -41,17 +41,21 @@ or packaging; do not turn an SDK requirement into a component resource.
 3. **Initialize the destination only:** use the initializer flags documented
    in AGENTS.md. It records the feature description and selects/renames a starter;
    it does not implement the feature.
-4. **Replace the whole feature contract:** API class, CLI, docs, language/Python
+4. **Build and verify workflow setup:** follow the dedicated
+   [workflow-building phase](#workflow-building-phase) below; initialization
+   validates inherited files but cannot provision secrets or register workflows
+   on GitHub. Do not defer this phase to a release attempt.
+5. **Replace the whole feature contract:** API class, CLI, docs, language/Python
    tests, `tests/cli-contract.json` native smoke vectors, host fixture and `tests/host/contract.json`
    feature/report expectations, metadata/notices and compiler completion metadata.
    Preserve the registry's separate generic execution checks. Optional
    `python3 scripts/rename_feature.py --root . --class NAME` is a bounded Greeting
    identity rewrite, not automatic feature implementation.
-5. **Preserve real 4D execution:** keep `_CLI`/`_Process` generic, quote into
+6. **Preserve real 4D execution:** keep `_CLI`/`_Process` generic, quote into
    SystemWorker command-line Text, guard scalar values before object-instance
    checks, use strict `Position(Char(0); argument; *)`, close stdin and preserve
    separate stdout/stderr/exitCode/system errors. Test native argument round trips.
-6. **Validate:** follow AGENTS.md's Python/icon/native CLI/source-host/real
+7. **Validate:** follow AGENTS.md's Python/icon/native CLI/source-host/real
    compiler/pack/unpack/compiled-host sequence. Optional
    `python3 scripts/accept_local.py --root . --repository OWNER/NAME --tool4d PATH`
    orchestrates the existing stages and records `build/acceptance.json`.
@@ -67,7 +71,7 @@ or packaging; do not turn an SDK requirement into a component resource.
    `Project/Sources/dependencies.json` **before its first open**, e.g.
    `{"version":2100,"dependencies":{}}`; otherwise 4D can show a modal
    "import components" dialog that hangs `--startup-method` runs (see AGENTS.md).
-7. **Report:** identify exact revision/platform/tools, commands, artifact/evidence
+8. **Report:** identify exact revision/platform/tools, commands, artifact/evidence
    paths, `passed` / `failed` / `not_run` per check and blockers. Partial local success
    is **NOT release ready**. Do not publish or add credentials without approval.
    Unsigned free tool4d local compilation needs no license/signing secrets.
@@ -141,7 +145,65 @@ repository; none of them surface a normal error message:
   verified layout (`4d/dist/`) is reconstructed, or the verifying script
   will not find the files.
 
-## Canonical generated workflow contract
+## Workflow-building phase
+
+Use [miyako/shadow](https://github.com/miyako/shadow/actions) as the
+CLI-backed **component** reference and
+[miyako/docling-4d](https://github.com/miyako/docling-4d/actions) as the
+**CLI build/dependency** reference. Inspect the current workflow files and
+supporting scripts, not just the Actions names. The
+[reference comparison](../../../AGENTS.md#workflow-adoption-and-reference-boundaries)
+records differences; do not copy weaker gates, alternate secret names or
+project-specific dependencies.
+
+1. Confirm the exact target repository and whether it owns the component,
+   the CLI, or both. Keep component compilation, `.4dbase` packaging and final
+   4D host acceptance in the component repository. A separately owned standalone
+   CLI needs its own native build/tests/notices/signing/asset contract, not
+   invented component compilation. This template's initializer/profile creates
+   a component, not a standalone-CLI workflow generator.
+2. Retain exactly **Build** (`build.yml`), **Bump version**
+   (`bump-version.yml`) and **CI** (`ci.yml`), including their helpers and
+   configuration. Adapt actual dependency builds, notices and version surfaces
+   together with tests/provenance; do not replace the validated release path
+   with ad-hoc YAML or bypass the validator to accommodate changes. Build is
+   separately authorized, main-only, input-free and revision-bound; Bump version
+   is a source-only patch/minor/major action on the selected branch; CI never
+   publishes. No automatic chaining follows from these names.
+3. Run the offline contract below before and after initialization/adaptation.
+   Commit workflow files on the destination's default branch through its normal
+   review process before claiming manual Actions availability. Do not open a PR
+   or push/merge merely to satisfy this phase without authorization.
+4. Require these six **repository Actions secret names** in each target repo
+   owning an Apple release workflow:
+   `APPLE_DEVELOPER_ID_CERTIFICATE`,
+   `APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`,
+   `NOTARYTOOL_APPLE_ID`, `NOTARYTOOL_PASSWORD`, `NOTARYTOOL_TEAM_ID`.
+   Secrets are not inherited from this template, another repository or a
+   developer's Keychain. `CODESIGN_APPLE_ID` is only an optional identity pin;
+   GitHub supplies `GITHUB_TOKEN`. Hand the user the setup guide below and
+   inspect names/timestamps only; never perform credential operations.
+5. For an initialized component destination, run
+   `python3 scripts/workflow_contract.py --root . --repository OWNER/NAME`.
+   It validates local semantics and reads only canonical repository identity,
+   registered workflow names/paths/states, default-branch workflow blob hashes
+   and repository secret names/timestamps.
+   It fails if workflows are missing/renamed/disabled/extra or any of the six
+   names is absent, or default-branch workflow files differ from the validated
+   local files. Permission/network failures are blockers, not empty
+   successful checks. Recheck after user setup. For a separate CLI repo use
+   its own structural validator and the same name-only setup check; do not
+   run the component initializer/profile there.
+6. Report workflow files/registration, credential-name setup, effective signing
+   policy and runtime acceptance separately. All six names are required for
+   complete workflow setup **even when current signing policy is unsigned**.
+   Name presence proves neither credential validity nor notarization; the live
+   check always leaves `release_ready:false`. Local unsigned acceptance and
+   nonpublishing CI remain available without secrets. Setup never authorizes
+   publication or switches policy; missing required signing credentials must
+   stop a signed build, never silently downgrade it.
+
+### Canonical generated workflow contract
 
 Before initialization or workflow tests, install the pinned development-only
 `tooling/requirements-workflow.txt` in a Python environment and run
@@ -151,12 +213,12 @@ configuration; see [the extension contract](../../../AGENTS.md#enforced-generate
 Follow [the release entry points and handoff rules](../../../AGENTS.md#release-entry-points-handoff-and-bounded-waiting)
 for evidence and event-driven waiting. Do not invent per-project release flows.
 
-## Optional credential setup
+## Required repository credential setup
 
-For optional signed-release credential setup, follow the canonical
+For workflow setup, follow the canonical
 [user-owned setup and reuse guide](../../../AGENTS.md#user-owned-credential-setup-and-reuse).
-Inspect the actual destination workflow first: unsigned/Windows-only workflows
-may need no Apple secrets. The bundled
+Inspect the actual destination workflow first; an explicitly Windows-only
+standalone CLI is outside this Apple-release setup contract. The bundled
 [scripts/set-release-secrets.sh](../../../scripts/set-release-secrets.sh)
 is **user-run only** and sets the six required secrets. Signed Build infers
 the signing identity from the imported certificate; `CODESIGN_APPLE_ID` is an
@@ -164,6 +226,8 @@ optional pin (identity or SHA-1 fingerprint, not email). Agents must not execute
 read values, choose certificates or ask for secrets in chat; only
 `gh secret list --repo OWNER/REPOSITORY` names/timestamps may be inspected.
 Setup never authorizes publication or changes the unsigned-default policy.
+Missing names or unavailable name-only verification leave workflow setup
+incomplete, even if unsigned CI succeeds.
 
 ## Component release versions and tags
 

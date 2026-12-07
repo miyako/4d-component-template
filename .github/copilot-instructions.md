@@ -23,6 +23,10 @@ Require same-revision binaries, actual source host tests, real compilation and
 host tests against the unpacked source-stripped compiled ZIP. Report `not_run`
 separately from `passed`; partial local acceptance is NOT release ready.
 Follow AGENTS.md for fixed free tool4d, licensing, packaging and optional signing.
+Complete AGENTS.md's workflow-building phase after initialization: preserve
+Build, Bump version and CI; verify destination workflow registration and all six
+repository Actions secret names with the name-only readiness command. Missing
+names/access leave setup incomplete; agents never run credential setup.
 Version signing policy defaults to unsigned; signed opt-in uses the implemented
 isolated signing/notarized-DMG path and must retest the exact final ZIP.
 Manual CI retains compiled ZIP/evidence without publication; releases verify
