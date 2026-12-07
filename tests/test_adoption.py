@@ -1,5 +1,6 @@
 """Deterministic adoption safety checks; actual tool4d is exercised separately."""
 import io
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ from build_cli import smoke_test
 from doctor import doctor
 import accept_local
 import ci_config
+import workflow_contract
 
 
 class AdoptionTests(unittest.TestCase):
@@ -37,10 +39,13 @@ class AdoptionTests(unittest.TestCase):
         for name in ("template.json", "package.json", "README.md", "LICENSE", "AGENTS.md",
                      ".gitattributes", "release-policy.json", "workflow-contract.json"):
             shutil.copy2(ROOT / name, self.root / name)
-        initialize(self.root, "UuidTest", "UuidTest", "uuid-test", "go", "Feature decisions remain required")
+        initialize(self.root, "AdoptionTest", "AdoptionTest", "adoption-cli", "go", "Feature decisions remain required")
+        remote = patch.object(workflow_contract, "github_repository", return_value="owner/AdoptionTest")
+        remote.start()
+        self.addCleanup(remote.stop)
 
     def test_case_identity_rename_idempotence_and_no_token_rewrite(self):
-        classes = self.root / "component/UuidTest/Project/Sources/Classes"
+        classes = self.root / "component/AdoptionTest/Project/Sources/Classes"
         original = (classes / "Greeting.4dm").read_text()
         (classes / "Greeting.4dm").write_text(original + '\nvar $other : cs:C1710.Greeting\n'
                                              '// cs.Greeting remains a comment\n'
@@ -53,21 +58,21 @@ class AdoptionTests(unittest.TestCase):
         self.assertIn('$literal:="cs.Greeting"', (classes / "Identifier.4dm").read_text())
         self.assertIn("// cs.Greeting remains a comment", (classes / "Identifier.4dm").read_text())
         self.assertEqual(unrelated.read_bytes(), previous)
-        self.assertNotIn("cs.UuidTest.Greeting", (self.root / "tests/host/Project/Sources/Methods/Smoke.4dm").read_text())
+        self.assertNotIn("cs.AdoptionTest.Greeting", (self.root / "tests/host/Project/Sources/Methods/Smoke.4dm").read_text())
         self.assertEqual(ci_config.load_config(self.root)["feature_class"], "Identifier")
-        self.assertTrue((self.root / "component/UuidTest/Documentation/Classes/Identifier.md").is_file())
+        self.assertTrue((self.root / "component/AdoptionTest/Documentation/Classes/Identifier.md").is_file())
         self.assertFalse((classes / "Greeting.4dm").exists())
 
     def test_rename_rejects_invalid_collision_symlink_without_changes(self):
         for name in ("../escape", "_Internal", "4D", "cs", "x" * 32):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 rename_feature(self.root, name)
-        classes = self.root / "component/UuidTest/Project/Sources/Classes"
+        classes = self.root / "component/AdoptionTest/Project/Sources/Classes"
         (classes / "Taken.4dm").write_text("")
         with self.assertRaisesRegex(ValueError, "collides"):
             rename_feature(self.root, "taken")
         if os.name == "posix":
-            doc = self.root / "component/UuidTest/Documentation/Classes/Greeting.md"
+            doc = self.root / "component/AdoptionTest/Documentation/Classes/Greeting.md"
             doc.unlink()
             doc.symlink_to(self.root / "README.md")
             original = (classes / "Greeting.4dm").read_bytes()
@@ -98,6 +103,100 @@ class AdoptionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale"):
             verify(self.root, "macos-arm64", executable)
 
+    def readiness_metadata(self):
+        return [
+            {"nameWithOwner": "owner/AdoptionTest"},
+            [{"name": name, "path": ".github/workflows/" + file + ".yml", "state": "active"}
+             for file, name in (("build", "Build"), ("bump-version", "Bump version"), ("ci", "CI"))],
+            [{"name": name, "updatedAt": "2026-12-07T00:00:00Z"}
+             for name in sorted(workflow_contract.REQUIRED_SECRETS)],
+            [{"path": path.relative_to(self.root).as_posix(), "type": "file",
+              "sha": hashlib.sha1(b"blob " + str(path.stat().st_size).encode("ascii")
+                                  + b"\0" + path.read_bytes()).hexdigest()}
+             for path in sorted((self.root / ".github/workflows").iterdir())],
+        ]
+
+    def test_workflow_readiness_checks_names_without_signing_or_publication(self):
+        metadata = self.readiness_metadata()
+        responses = [subprocess.CompletedProcess([], 0, json.dumps(value), "") for value in metadata]
+        with patch.object(workflow_contract.subprocess, "run", side_effect=responses) as run:
+            report = workflow_contract.adoption_readiness(self.root, "owner/AdoptionTest")
+        self.assertTrue(report["workflow_setup_ready"])
+        self.assertFalse(report["release_ready"])
+        self.assertEqual(report["checks"]["signing_and_runtime_acceptance"]["status"], "not_run")
+        self.assertEqual(run.call_args_list[2].args[0], [
+            "gh", "secret", "list", "--repo", "owner/AdoptionTest", "--app", "actions",
+            "--json", "name,updatedAt"])
+        self.assertTrue(all(call.kwargs["timeout"] == 30 for call in run.call_args_list))
+        for name in workflow_contract.REQUIRED_SECRETS:
+            metadata = self.readiness_metadata()
+            metadata[2] = [item for item in metadata[2] if item["name"] != name]
+            with self.subTest(missing=name), patch.object(
+                    workflow_contract, "github_metadata", side_effect=metadata):
+                report = workflow_contract.adoption_readiness(self.root, "owner/AdoptionTest")
+                self.assertFalse(report["workflow_setup_ready"])
+                self.assertEqual(report["status"], "failed")
+                self.assertEqual(report["checks"]["repository_secret_names"]["missing"], [name])
+        metadata = self.readiness_metadata()
+        metadata[2] = []
+        with patch.object(workflow_contract, "github_metadata", side_effect=metadata), \
+                patch.object(sys, "argv", ["workflow_contract.py", "--root", str(self.root),
+                                          "--repository", "owner/AdoptionTest"]), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaises(SystemExit) as caught:
+                workflow_contract.main()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(json.loads(output.getvalue())["checks"]["repository_secret_names"]["missing"],
+                         sorted(workflow_contract.REQUIRED_SECRETS))
+
+    def test_workflow_registration_and_identity_cannot_self_approve(self):
+        for action in (
+            lambda items: items.pop(),
+            lambda items: items.append(dict(items[0], name="Extra")),
+            lambda items: items[0].update(name="Build & Release"),
+            lambda items: items[1].update(state="disabled_manually"),
+            lambda items: items[2].update(path=".github/workflows/other.yml"),
+        ):
+            metadata = self.readiness_metadata()
+            action(metadata[1])
+            with self.subTest(action=action), patch.object(
+                    workflow_contract, "github_metadata", side_effect=metadata):
+                report = workflow_contract.adoption_readiness(self.root, "owner/AdoptionTest")
+                self.assertEqual(report["checks"]["registered_workflows"]["status"], "failed")
+                self.assertFalse(report["workflow_setup_ready"])
+        metadata = self.readiness_metadata()
+        metadata[3][0]["sha"] = "0" * 40
+        with patch.object(workflow_contract, "github_metadata", side_effect=metadata):
+            report = workflow_contract.adoption_readiness(self.root, "owner/AdoptionTest")
+            self.assertEqual(report["checks"]["default_branch_workflow_files"]["status"], "failed")
+            self.assertFalse(report["workflow_setup_ready"])
+        with patch.object(workflow_contract, "github_metadata",
+                          return_value={"nameWithOwner": "different/AdoptionTest"}):
+            with self.assertRaisesRegex(ValueError, "canonical GitHub identity"):
+                workflow_contract.adoption_readiness(self.root, "owner/AdoptionTest")
+        with patch.object(workflow_contract, "github_metadata") as query:
+            with self.assertRaisesRegex(ValueError, "actual repository"):
+                workflow_contract.adoption_readiness(self.root, "owner/adoptiontest")
+            query.assert_not_called()
+        with patch.object(workflow_contract, "github_repository", return_value="other/AdoptionTest"), \
+                patch.object(workflow_contract, "github_metadata") as query:
+            with self.assertRaisesRegex(ValueError, "GitHub origin"):
+                workflow_contract.adoption_readiness(self.root, "owner/AdoptionTest")
+            query.assert_not_called()
+
+    def test_readiness_query_errors_are_blockers_not_empty_success(self):
+        for result in (
+            subprocess.CompletedProcess([], 1, "", "synthetic private diagnostic"),
+            subprocess.TimeoutExpired(["gh"], 30),
+            OSError("synthetic private path"),
+        ):
+            with self.subTest(result=result), patch.object(
+                    workflow_contract.subprocess, "run",
+                    **({"side_effect": result} if isinstance(result, Exception) else {"return_value": result})):
+                with self.assertRaisesRegex(ValueError, "GitHub metadata") as caught:
+                    workflow_contract.github_metadata(self.root, ["secret", "list"])
+                self.assertNotIn("synthetic private", str(caught.exception))
+
     def test_doctor_uninitialized_and_wrong_host_not_ready(self):
         with patch("doctor.native_target", side_effect=ValueError("unsupported")), patch(
                 "doctor.require_tool4d_host", side_effect=ValueError("ARM64 only")):
@@ -109,7 +208,7 @@ class AdoptionTests(unittest.TestCase):
     def test_acceptance_blocker_writes_explicit_failure_evidence(self):
         with patch.object(accept_local, "require_tool4d_host", side_effect=ValueError("wrong host")):
             with self.assertRaisesRegex(ValueError, "wrong host"):
-                accept_local.accept(self.root, "owner/UuidTest", "/missing/tool4d")
+                accept_local.accept(self.root, "owner/AdoptionTest", "/missing/tool4d")
         report = json.loads((self.root / "build/acceptance.json").read_text())
         self.assertEqual(report["result"], "failed")
         self.assertFalse(report["finished"])
@@ -167,12 +266,12 @@ class AdoptionTests(unittest.TestCase):
 
     def test_git_remote_identity_ignores_worktree_basename_and_does_not_emit_tokens(self):
         results = [subprocess.CompletedProcess([], 0, str(self.root) + "\n", ""),
-                   subprocess.CompletedProcess([], 0, "https://secret-token@github.com/Owner/UuidTest.git\n", "")]
+                   subprocess.CompletedProcess([], 0, "https://secret-token@github.com/Owner/AdoptionTest.git\n", "")]
         with patch("initialize.subprocess.run", side_effect=results):
-            self.assertEqual(github_repository(self.root), "Owner/UuidTest")
-        results[1] = subprocess.CompletedProcess([], 0, "git@github.com:Owner/UuidTest.git\n", "")
+            self.assertEqual(github_repository(self.root), "Owner/AdoptionTest")
+        results[1] = subprocess.CompletedProcess([], 0, "git@github.com:Owner/AdoptionTest.git\n", "")
         with patch("initialize.subprocess.run", side_effect=results):
-            self.assertEqual(github_repository(self.root), "Owner/UuidTest")
+            self.assertEqual(github_repository(self.root), "Owner/AdoptionTest")
 
     def test_version_only_cli_contract_cannot_pass_feature_acceptance(self):
         contract = self.root / "version-only.json"
@@ -197,7 +296,7 @@ class AdoptionTests(unittest.TestCase):
     def test_local_pipeline_is_partial_and_preserves_final_evidence(self):
         executable = self.root / "tool4d"
         executable.write_bytes(b"unit test placeholder")
-        archive = self.root / "dist/UuidTest.zip"
+        archive = self.root / "dist/AdoptionTest.zip"
         archive.parent.mkdir()
         archive.write_bytes(b"unit test archive placeholder")
         host_calls = []
@@ -212,7 +311,7 @@ class AdoptionTests(unittest.TestCase):
                 accept_local, "package", return_value=archive), patch.object(
                 accept_local, "unpack_for_test", return_value=self.root / "release.4dbase"), patch.object(
                 accept_local.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "20.7 build 20.101905\n", "")):
-            report = accept_local.accept(self.root, "owner/UuidTest", executable)
+            report = accept_local.accept(self.root, "owner/AdoptionTest", executable)
         self.assertEqual(host_calls, ["source", "compiled"])
         self.assertTrue(report["finished"])
         self.assertEqual(report["result"], "partial")
@@ -234,7 +333,7 @@ class AdoptionTests(unittest.TestCase):
             self.fail("adoption evidence destination must not traverse symlinks")
         destination.mkdir(parents=True, exist_ok=True)
         try:
-            report = accept_local.accept(self.root, "fixture/UuidTest", tool, cross=True)
+            report = accept_local.accept(self.root, "fixture/AdoptionTest", tool, cross=True)
         finally:
             for name in ("acceptance.json", "host-status.json", "compile-status.json",
                          "source-host-status.json", "compiled-host-status.json"):
@@ -251,21 +350,21 @@ class AdoptionTests(unittest.TestCase):
         archive = Path(report["artifact"]["path"])
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), report["artifact"]["sha256"])
         with zipfile.ZipFile(archive) as packed:
-            self.assertIn(b"Copyright 2009 The Go Authors.", packed.read("UuidTest.4dbase/Resources/licenses/Go-LICENSE.txt"))
-            syntax = packed.read("UuidTest.4dbase/Resources/en.lproj/syntaxEN.json")
+            self.assertIn(b"Copyright 2009 The Go Authors.", packed.read("AdoptionTest.4dbase/Resources/licenses/Go-LICENSE.txt"))
+            syntax = packed.read("AdoptionTest.4dbase/Resources/en.lproj/syntaxEN.json")
             self.assertIn(b"Identifier", syntax)
             self.assertNotIn(b"Greeting", syntax)
-            self.assertEqual(packed.getinfo("UuidTest.4dbase/Resources/bin/macOS/uuid-test").external_attr >> 16 & 0o777, 0o755)
-            self.assertIn("UuidTest.4dbase/Libraries/lib4d-arm64.dylib", packed.namelist())
-            with zipfile.ZipFile(io.BytesIO(packed.read("UuidTest.4dbase/UuidTest.4DZ"))) as project:
+            self.assertEqual(packed.getinfo("AdoptionTest.4dbase/Resources/bin/macOS/adoption-cli").external_attr >> 16 & 0o777, 0o755)
+            self.assertIn("AdoptionTest.4dbase/Libraries/lib4d-arm64.dylib", packed.namelist())
+            with zipfile.ZipFile(io.BytesIO(packed.read("AdoptionTest.4dbase/AdoptionTest.4DZ"))) as project:
                 self.assertIn("Project/", project.namelist())
                 self.assertFalse(any(name.endswith(".4dm") for name in project.namelist()))
         shutil.copy2(archive, destination / archive.name)
         report["artifact"]["path"] = str(destination / archive.name)
         report["fixture_disposed"] = True
         report["template_commit"] = commit(ROOT)
-        report["scope"] = "local starter identity/wiring regression, not UUID feature acceptance"
-        (destination / "UuidTest.acceptance.json").write_text(json.dumps(report, indent=2) + "\n")
+        report["scope"] = "local starter identity/wiring regression, not feature acceptance"
+        (destination / "AdoptionTest.acceptance.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

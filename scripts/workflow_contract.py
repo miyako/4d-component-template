@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """Validate the inherited CI, Bump version and Build roles without mutations."""
 import argparse
+import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
 import shlex
+import subprocess
+
+from initialize import github_repository
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SECRETS = {
+REQUIRED_SECRETS = {
     "APPLE_DEVELOPER_ID_CERTIFICATE", "APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD",
     "KEYCHAIN_PASSWORD", "NOTARYTOOL_APPLE_ID", "NOTARYTOOL_TEAM_ID",
-    "NOTARYTOOL_PASSWORD", "CODESIGN_APPLE_ID",
+    "NOTARYTOOL_PASSWORD",
 }
+SECRETS = REQUIRED_SECRETS | {"CODESIGN_APPLE_ID"}
 COMMANDS = {
     "workflow_contract.py": "python scripts/workflow_contract.py",
     "generate_icons.py": "python scripts/generate_icons.py --check",
@@ -371,12 +376,100 @@ def validate(root=ROOT):
     return {"schema": 1, "profile": "cli-universal-v1", "status": "passed"}
 
 
+def github_metadata(root, arguments):
+    try:
+        result = subprocess.run(
+            ["gh", *arguments], cwd=root, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError("GitHub metadata unavailable; check gh installation and repository access") from error
+    require(result.returncode == 0,
+            f"GitHub metadata query failed (exit {result.returncode}); "
+            "check authentication and repository Actions/secret-list permissions")
+    return json.loads(result.stdout)
+
+
+def adoption_readiness(root, repository):
+    """Check local semantics and live names only; never inspect secret values."""
+    root = Path(root).resolve()
+    require(isinstance(repository, str)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_-]{0,79}", repository),
+            "repository must be an exact GitHub owner/name")
+    validate(root)
+    from ci_config import load_config
+    load_config(root, initialized=True, repository=repository)
+    require(github_repository(root) == repository,
+            "repository must match the checkout's GitHub origin including owner and case")
+    identity = github_metadata(root, ["repo", "view", repository, "--json", "nameWithOwner"])
+    require(isinstance(identity, dict) and identity.get("nameWithOwner") == repository,
+            "repository must match the canonical GitHub identity including case")
+    workflows = github_metadata(root, [
+        "workflow", "list", "--repo", repository, "--all", "--limit", "4",
+        "--json", "name,path,state"])
+    expected = {(".github/workflows/" + file + ".yml", name, "active")
+                for file, name in (("build", "Build"), ("bump-version", "Bump version"), ("ci", "CI"))}
+    require(isinstance(workflows, list) and all(isinstance(item, dict)
+            and all(isinstance(item.get(key), str) for key in ("name", "path", "state"))
+            for item in workflows),
+            "invalid workflow metadata")
+    workflow_ready = len(workflows) == 3 and {
+        (item.get("path"), item.get("name"), item.get("state")) for item in workflows
+    } == expected
+    secrets = github_metadata(root, [
+        "secret", "list", "--repo", repository, "--app", "actions", "--json", "name,updatedAt"])
+    require(isinstance(secrets, list) and all(isinstance(item, dict)
+            and isinstance(item.get("name"), str) and isinstance(item.get("updatedAt"), str)
+            for item in secrets), "invalid secret name/timestamp metadata")
+    present = {item["name"] for item in secrets}
+    missing = sorted(REQUIRED_SECRETS - present)
+    deployed = github_metadata(root, [
+        "api", "repos/" + repository + "/contents/.github/workflows",
+        "--jq", "[.[] | {path, sha, type}]"])
+    require(isinstance(deployed, list) and all(isinstance(item, dict)
+            and all(isinstance(item.get(key), str) for key in ("path", "sha", "type"))
+            for item in deployed), "invalid default-branch workflow metadata")
+    expected_files = set()
+    for relative, _, _ in expected:
+        content = regular(root, relative).read_bytes()
+        blob = hashlib.sha1(b"blob " + str(len(content)).encode("ascii") + b"\0" + content).hexdigest()
+        expected_files.add((relative, blob, "file"))
+    deployed_ready = len(deployed) == 3 and {
+        (item["path"], item["sha"], item["type"]) for item in deployed
+    } == expected_files
+    ready = workflow_ready and deployed_ready and not missing
+    return {
+        "schema": 1, "repository": repository, "status": "passed" if ready else "failed",
+        "workflow_setup_ready": ready, "release_ready": False,
+        "checks": {
+            "local_workflow_contract": {"status": "passed"},
+            "registered_workflows": {
+                "status": "passed" if workflow_ready else "failed",
+                "expected": ["Build", "Bump version", "CI"],
+                "observed": [{key: item.get(key) for key in ("name", "path", "state")}
+                             for item in workflows]},
+            "repository_secret_names": {
+                "status": "failed" if missing else "passed", "missing": missing,
+                "present": [{"name": item["name"], "updatedAt": item["updatedAt"]}
+                            for item in secrets if item["name"] in REQUIRED_SECRETS]},
+            "default_branch_workflow_files": {
+                "status": "passed" if deployed_ready else "failed",
+                "reason": "default-branch workflow blobs must match the validated local files"},
+            "signing_and_runtime_acceptance": {"status": "not_run"},
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--repository", help="opt-in live adoption readiness: exact owner/name; metadata only")
     args = parser.parse_args()
     try:
-        print(json.dumps(validate(args.root)))
+        report = (adoption_readiness(args.root, args.repository) if args.repository
+                  else validate(args.root))
+        print(json.dumps(report))
+        if report["status"] != "passed":
+            parser.exit(2)
     except (ValueError, OSError, KeyError, TypeError) as error:
         parser.exit(2, f"workflow validation failed: {error}\n")
 

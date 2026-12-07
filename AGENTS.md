@@ -147,16 +147,8 @@ python3 scripts/initialize.py --root . --repository hello-tools \
 
 Obtain the destination identity with `gh repo view --json nameWithOwner --jq
 .nameWithOwner` (read-only), or inspect its GitHub remote. Never use the worktree
-directory basename. An example **adopter prompt**, not a specialization of this
-template, is:
-
-> In this new GitHub repository named UuidTest, implement UUIDv7 using Go,
-> namespace UuidTest, CLI uuid-test and public class UUIDv7. Follow AGENTS.md;
-> initialize first, replace the greeting API/CLI/docs/contracts/host tests,
-> define RFC 9562 timestamp/version/variant and entropy-error behavior, and
-> deliver the actual compiled package. Do not promise monotonic ordering across
-> fresh CLI processes or mathematical uniqueness from a finite sample. Report
-> all untested native platforms, signing and dependency-manager installation.
+directory basename. State the destination, independent namespace, CLI, language
+and feature contract explicitly; a repository name alone is not a feature design.
 
 The initializer validates/stages identity rewrites, renames the component root,
 project/catalog and deterministic catalog UUID, XML namespace, CLI manifests,
@@ -164,7 +156,10 @@ package metadata, README/class examples and host fixtures. It retains only the
 selected starter in `cli/`, removes `cli-starters/`, preserves binary icons and
 marks initialization complete. Identical repetition is a no-op; conflicting
 reconfiguration is rejected. It invokes **no toolchain** and records the feature
-description only. You must implement the feature next. Unconfigured template CI
+description only. Complete the
+[workflow adoption phase](#workflow-adoption-and-reference-boundaries) and
+implement the feature next. Initialization does not provision secrets or
+register Actions in GitHub. Unconfigured template CI
 must neither publish nor install every language toolchain.
 Do not subsequently copy original template fixtures over the configured
 `tests/host/`: doing so restores the old namespace and can make the host's
@@ -503,7 +498,7 @@ python3 scripts/ci_config.py download-tool4d --root . \
   --sha256 40a5d177a4f73165f52abf6ec8000249d81411c41353ccf258cece8e74639261
 ```
 
-This is **20.7 build 101905, macOS ARM64**, observed in the local case study.
+This is **20.7 build 101905, macOS ARM64**, the pinned local compiler.
 It is not a native Intel/Windows tool or a future availability guarantee.
 `latest` is mutable/discovery-only and must not be a pinned download input.
 The approved default is recorded in `package.json.tool`. Paired explicit
@@ -576,7 +571,7 @@ do not create it after the first open or dismiss the dialog manually. A hung
 headless 4D run on a project lacking it is this dialog, not a compile failure.
 
 For template maintainers, this opt-in regression creates a disposable initialized
-`UuidTest` / `UuidTest` / `uuid-test` Go fixture, renames the class to `Identifier`,
+`AdoptionTest` / `AdoptionTest` / `adoption-cli` Go fixture, renames the class to `Identifier`,
 then executes the same local pipeline:
 
 ```sh
@@ -589,7 +584,7 @@ cross-builds, real quoted/Unicode paths, source and final compiled host modes,
 generated class metadata, stripped source, ZIP records/modes and artifact hash.
 Evidence is saved in `build/adoption-evidence/` before fixture cleanup, including
 failed status/phase reports. This is a starter identity/wiring regression,
-**not** evidence that UUIDv7 or any other new feature was implemented.
+**not** evidence that a new feature was implemented.
 
 `--tag` validates package/version identity; it does not create/push/publish a tag.
 For approved hosted publication only, set Actions **variable**
@@ -605,6 +600,78 @@ must permit the bot's non-force commit to the selected branch; rejection fails
 closed rather than bypassing protection.
 
 ### CI and two manual release-facing actions
+
+#### Workflow adoption and reference boundaries
+
+The workflow-building phase is a required adoption step, not a paragraph to
+defer until release. The checked-in workflows are inherited, not regenerated
+by the initializer. Validate them before and after dependency/API adaptations;
+retain the helpers/configuration/tests that enforce their semantics.
+
+Reference workflows inspected December 7, 2026:
+
+| Reference | Observed responsibilities and differences |
+| --- | --- |
+| [miyako/shadow](https://github.com/miyako/shadow/actions) | Builds Rust CLI macOS universal and Windows x64 assets, then assembles the component. Its current display names are `Build & Release`, `Bump Version`, `CI`; Build takes tag/prerelease inputs, uses alternate Apple secret names, permits skipped signing and packages source. Use its component/CLI separation, not those weaker release gates. |
+| [miyako/docling-4d](https://github.com/miyako/docling-4d/actions) | Uses `Build`, `Bump version`, `CI`, immutable input-free main Build, source-only semantic bumps, native artifacts, dependency notices/model preparation, optional policy-gated signing with the six canonical names and final compiled-host acceptance. Its current policy is unsigned. It also contains component packaging: take the CLI/dependency build lessons, not an assumption that every standalone CLI needs tool4d. |
+
+For this template, **Build**, **Bump version**, **CI** are the exact required
+display names and files are `build.yml`, `bump-version.yml`, `ci.yml`.
+The reference URL is not authority to rename them, add tag inputs, skip signing
+when required, stage arbitrary files or remove existing evidence gates.
+The user's three names do not imply automatic chaining.
+If the CLI lives in a separate repository, native CLI builds/tests, pinned
+dependencies/notices, signing and CLI asset validation belong there; the
+component repository still owns assembly, actual compilation, package-host
+acceptance and component publication. A standalone CLI has no 4D component
+compile/package/namespace requirements; this component profile is not a
+standalone-CLI generator. Inspect both target workflows before setup.
+
+Complete repository setup requires all six repository Actions secret names
+listed in [Apple secrets](#version-policy-and-apple-secrets), independently of
+whether the current signing policy is unsigned. Use the
+[user-owned setup handoff](#user-owned-credential-setup-and-reuse) for each
+repository owning an Apple release workflow. Do not copy values between repos
+or operate Keychain/secret upload tools. Local unsigned compilation and CI do
+not require those credentials, but their success does not complete setup.
+
+For an initialized component destination:
+
+```sh
+python3 scripts/workflow_contract.py --root .
+python3 scripts/workflow_contract.py --root . --repository OWNER/REPOSITORY
+```
+
+The first command is offline structural validation; the second explicitly
+opts into read-only GitHub metadata checks using `gh`. It validates the local
+component identity/workflow semantics, checkout GitHub origin and exact canonical identity,
+exactly three active registered workflow names/paths, default-branch workflow
+blob hashes matching the validated local files, and the six repository
+secret names/timestamps. Missing/renamed/disabled/extra/stale workflows or missing
+names return failed JSON and exit 2. Unavailable permissions/network/tooling
+fail explicitly. Neither mode reads secret values, dispatches, installs
+credentials, builds, signs or publishes; ordinary CI/initialization remain
+offline and need no secret-list permission.
+
+Commit the destination workflows on its default branch through the normal
+authorized review process before claiming the manual buttons are available.
+Registration and matching workflow blobs prove workflow deployment, not
+feature/runtime acceptance of the full local revision. Report that revision
+and effective signing policy separately. For a separate CLI repository,
+validate its own native workflow contract and use
+`gh workflow list --repo OWNER/REPOSITORY --all` plus
+`gh secret list --repo OWNER/REPOSITORY --app actions --json name,updatedAt`;
+do not initialize it as a component merely to use this validator.
+
+The live report's `workflow_setup_ready` concerns only matching default-branch
+workflow files, registration and credential-name presence after local structural
+validation. It always leaves
+`release_ready:false`, with signing/runtime acceptance `not_run`.
+Presence is not proof of usable credentials; signed acceptance remains
+authoritative. Missing names must be handed back as an incomplete user-owned
+setup task, not described as optional completed setup or bypassed with an
+unsigned release. Registering secrets alone changes neither policy nor
+publication authorization.
 
 #### Enforced generated contract and bounded configuration
 
@@ -667,7 +734,7 @@ implemented here; unknown configuration is rejected rather than silently skipped
 | Inspect configuration/tools | `scripts/doctor.py`; `scripts/workflow_contract.py` |
 | Local unsigned acceptance | `scripts/accept_local.py` |
 | Nonpublishing hosted inspection | Actions **CI**, with hosted 4D opt-in |
-| Optional credential setup | User-owned setup guide/helper below; never agent-executed |
+| Required workflow credential-name setup | User-owned setup guide/helper below plus name-only readiness check; never agent-executed |
 | Source-only version update | Actions **Bump version**, explicitly selected branch, patch/minor/major |
 | Authorized publication | Actions **Build**, main, no inputs |
 | Internal source-version stage | `release_source.py bump`; synchronized source metadata commit only |
@@ -805,36 +872,6 @@ Report the **actual** compiler used: Go **1.25.1** was available in the local
 November 1 observation, whereas **1.26.10** is the CI pin and the source minimum
 is 1.23. Do not relabel a local 1.25.1 build as a 1.26.10 build.
 
-### UUID adoption case study — November 1, 2026
-
-[miyako/UuidTest](https://github.com/miyako/UuidTest) is an actual destination
-created from this template, not a rename of the original template repository.
-Its exact repository/component/project/catalog/package case is `UuidTest`;
-namespace also happens to be `UuidTest`, but that is a choice, **not an equality
-requirement**. CLI `uuid-test` and feature class `UUIDv7` are independent.
-See its [documented local acceptance](https://github.com/miyako/UuidTest#build-and-local-acceptance),
-[feature class](https://github.com/miyako/UuidTest/blob/main/component/UuidTest/Documentation/Classes/UUIDv7.md)
-and [RFC 9562 §5.7](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.7).
-Exact evidence: [miyako/UuidTest#1](https://github.com/miyako/UuidTest/pull/1),
-[hosted CLI run](https://github.com/miyako/UuidTest/actions/runs/41263891932),
-and [template scalar/lipo fixes #2](https://github.com/miyako/4d-component-template/pull/2).
-
-The example replaced greetings with Go stdlib-only UUIDv7 generation and updated
-the API, CLI tests, native smoke tests and real source/compiled host fixture.
-It exercised free tool4d 20.7/101905 on Apple Silicon, same-source Go cross
-artifacts, universal assembly and source-stripped package loading. Lessons:
-initializer text is description-only; rename does not implement UUIDs; scalar
-guards and strict NUL search matter in real 4D; lipo argument order and explicit
-ZIP directories matter; Go runtime notices still need redistribution.
-Fresh subprocess randomness is not monotonic across calls, and a collision
-sample is not a uniqueness proof. Its reported local success does not prove
-Windows 4D, native Intel 4D, dependency-manager downloads or signing. The cited
-hosted run separately passed native macOS Intel/ARM and Windows CLI jobs with
-Go 1.26.10; local Rosetta CLI execution is a different observation. A 10,000-item
-same-millisecond no-duplicate sample was empirical evidence, not a mathematical
-guarantee. These links describe a dated observation, not a substitute for
-rerunning the destination's acceptance or a promise about future repository state.
-
 ### Definition of done and final evidence
 
 For a requested local implementation, finish the feature, replace every
@@ -958,16 +995,11 @@ bit-for-bit reproducibility promises. Windows Authenticode is not implemented.
 Never claim a template fixture was Apple-signed using another destination's
 credentials or that a successful CLI/notary check proves native Intel/Windows
 4D loading or Dependency manager installation.
-The signing implementation and its mocked-tool tests originate from
-[miyako/UuidTest 7e0cfab](https://github.com/miyako/UuidTest/tree/7e0cfab983a582994e12c79c09aa47a205ea4bfc)
-after its [actual release run](https://github.com/miyako/UuidTest/actions/runs/41270374443)
-and public-download signing/stapling/final compiled-host verification succeeded.
-Its [public proof](https://github.com/miyako/UuidTest/releases/download/v0.1.0/UuidTest-signing.json)
-keeps `hostValidation:"required-after-signing"`; the separate final host report
-fulfills that requirement. Do not rewrite the helper's proof to pretend it ran
-the caller's host stage.
+The signing proof retains `hostValidation:"required-after-signing"`; the
+caller's separate final host report fulfills that requirement. Do not rewrite
+the helper's proof to pretend it ran the caller's host stage.
 
-For approved signed releases, register private values in the **destination**
+For complete workflow setup, the user registers private values in the **destination**
 repository under **Settings → Secrets and variables → Actions → Secrets → New
 repository secret**. Template creation does not inherit repository secrets or
 variables. Never place certificates/private keys/passwords in source, workflow
@@ -994,9 +1026,11 @@ This template's [Build workflow](.github/workflows/build.yml) passes the
 seven names above only to its `apple_signing == 'true'` step (six required, the
 identity pin optional); its
 [CI workflow](.github/workflows/ci.yml),
-[Bump version workflow](.github/workflows/bump-version.yml) and unsigned releases need none.
-Adapted unsigned or Windows-only workflows may likewise need no Apple secrets.
-Do not add signing requirements or triggers merely to use a helper.
+[Bump version workflow](.github/workflows/bump-version.yml) and unsigned releases
+do not consume them. Nevertheless all six names are required for complete
+repository workflow setup. An explicitly Windows-only standalone CLI is outside
+this Apple-release setup contract. Do not change policy or triggers merely to
+use a helper.
 
 The **user owns all secret operations**. Agents must never execute
 [scripts/set-release-secrets.sh](scripts/set-release-secrets.sh),
@@ -1005,10 +1039,10 @@ choose certificates, ask for secrets in chat, or log/commit values.
 Agents may inspect only names and timestamps before and after user setup:
 
 ```sh
-gh secret list --repo OWNER/REPOSITORY
+gh secret list --repo OWNER/REPOSITORY --app actions --json name,updatedAt
 ```
 
-For user-approved signed-release setup, the user runs the following in their
+For user-owned workflow credential setup, the user runs the following in their
 own macOS terminal, from the destination repository root. Prerequisites are
 zsh, the macOS `security` CLI, OpenSSL, base64, tr, mktemp, rm and authenticated
 GitHub CLI (`gh auth login`). No installed personal Copilot skill is required:

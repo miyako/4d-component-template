@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -33,7 +34,9 @@ class WorkflowTests(unittest.TestCase):
             yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
     def test_canonical_contract(self):
-        self.assertEqual(workflow_contract.validate(self.root)["status"], "passed")
+        with patch.object(workflow_contract.subprocess, "run") as query:
+            self.assertEqual(workflow_contract.validate(self.root)["status"], "passed")
+            query.assert_not_called()
 
     def test_description_and_formatting_changes_preserve_behavior(self):
         self.mutate("ci", lambda d: d["on"]["workflow_call"]["inputs"]["source_sha"].update(
