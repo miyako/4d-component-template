@@ -74,7 +74,7 @@ class InitializerTests(unittest.TestCase):
                             self.assertNotIn("4d-component-template", text, path)
                             self.assertNotIn("component-cli", text, path)
                 self.assertIn("cs.AcmeHello.Greeting", (destination / "README.md").read_text())
-                self.assertTrue((component / "Resources" / "logo.png").is_file())
+                self.assertTrue((component / "Resources" / "logo.svg").is_file())
                 notices = {"go": "Go-LICENSE.txt", "rust": "Rust-LICENSE-MIT.txt"}
                 if language in notices:
                     self.assertEqual((component / "Resources/licenses" / notices[language]).read_bytes(),
@@ -163,36 +163,32 @@ class InitializerTests(unittest.TestCase):
 
 
 class IconTests(unittest.TestCase):
-    def test_png_is_real_rgba_and_exact_svg_payload(self):
-        import base64
-        import struct
-        import zlib
+    def test_svg_icon_embeds_artwork_and_matches_resources(self):
+        import generate_icons
         name = json.loads((ROOT / "template.json").read_text())["repository"]
         resources = ROOT / "component" / name / "Resources"
-        png = (resources / "logo.png").read_bytes()
-        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(struct.unpack(">IIBBBBB", png[16:29]), (1024, 1024, 8, 6, 0, 0, 0))
-        position = 8
-        compressed = b""
-        kinds = []
-        while position < len(png):
-            length = struct.unpack(">I", png[position:position + 4])[0]
-            kind = png[position + 4:position + 8]
-            payload = png[position + 8:position + 8 + length]
-            checksum = struct.unpack(">I", png[position + 8 + length:position + 12 + length])[0]
-            self.assertEqual(checksum, zlib.crc32(kind + payload) & 0xffffffff)
-            kinds.append(kind)
-            if kind == b"IDAT":
-                compressed += payload
-            position += length + 12
-        # Critical chunks only IHDR/IDAT/IEND; ancillary metadata such as sRGB or eXIf is allowed.
-        self.assertEqual(kinds[0], b"IHDR")
-        self.assertEqual(kinds[-1], b"IEND")
-        self.assertEqual({kind for kind in kinds if kind[:1].isupper()}, {b"IHDR", b"IDAT", b"IEND"})
-        self.assertEqual(len(zlib.decompress(compressed)), 1024 * (1 + 1024 * 4))
-        svg = ET.parse(resources / "logo.svg").getroot()
-        href = svg[0].attrib["{http://www.w3.org/1999/xlink}href"]
-        self.assertTrue(href.startswith("data:image/png;base64,"))
-        self.assertEqual(base64.b64decode("".join(href.split(",", 1)[1].split()), validate=True), png)
-        for logo in ("logo.png", "logo.svg"):
-            self.assertEqual((resources / logo).read_bytes(), (ROOT / "assets" / logo).read_bytes())
+        svg = (ROOT / "assets" / "logo.svg").read_bytes()
+        generate_icons.validate_svg(svg)
+        generate_icons.generate(ROOT, check=True)
+        self.assertEqual((resources / "logo.svg").read_bytes(), svg)
+        self.assertFalse((ROOT / "assets" / "logo.png").exists())
+        self.assertFalse((resources / "logo.png").exists())
+
+    def test_svg_icon_rejects_external_references_and_missing_artwork(self):
+        import generate_icons
+        wrap = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">{}</svg>'
+        for body in ('<image href="https://example.com/icon.png"/>',
+                     '<image href="images/icon.png"/>',
+                     '<rect width="8" height="8" fill="url(https://example.com/p.svg#g)"/>',
+                     '<image href=""/>'):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, "external reference"):
+                generate_icons.validate_svg(wrap.format(body).encode())
+        with self.assertRaisesRegex(ValueError, "no drawing"):
+            generate_icons.validate_svg(wrap.format("").encode())
+        with self.assertRaisesRegex(ValueError, "viewBox"):
+            generate_icons.validate_svg(
+                '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1z"/></svg>'.encode())
+        # Embedded raster data URIs and pure vector artwork are both accepted.
+        generate_icons.validate_svg(wrap.format(
+            '<image href="data:image/png;base64,iVBORw0KGgo="/>').encode())
+        generate_icons.validate_svg(wrap.format('<path d="M0 0h1v1z"/>').encode())
