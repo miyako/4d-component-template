@@ -54,7 +54,7 @@ Namespace uniqueness across a host's components is the user's responsibility.
 Initialization renames the component root, project, catalog name/UUID, XML
 namespace, CLI identity/manifests, class docs, README samples, host fixtures and
 package metadata. Workflows derive paths/asset names from `template.json`.
-It stages/validates replacements first, preserves the icon and keeps only
+It stages/validates replacements first, preserves binary icons and keeps only
 the selected `cli/`. Identical reruns are unchanged; conflicting reconfiguration
 requires a fresh template. **The feature description is recorded, not automatically
 implemented.** Read [AGENTS.md](AGENTS.md) for the end-to-end agent workflow.
@@ -165,7 +165,7 @@ component/<repository>/
     Greeting.4dm                      replaceable feature API
   Project/Sources/Methods/_CaptureError.4dm
   Documentation/Classes/*.md           class contracts
-  Resources/logo.svg                     copied from assets/ by the build
+  Resources/logo.png + logo.svg        copied from assets/ by the build
   Resources/bin/macOS/<cli>            assembled universal executable
   Resources/bin/Windows/<cli>.exe      x64 executable
 tooling/compiler/                     real Compile project driver
@@ -447,7 +447,7 @@ REPOSITORY.zip
     Resources/bin/macOS/CLI            universal, executable ZIP mode
     Resources/bin/Windows/CLI.exe      x64
     Resources/licenses/LICENSE        redistribution notice included
-    Resources/logo.svg + en.lproj/...
+    Resources/logo.* + en.lproj/...
     Documentation/Classes/...
 ```
 
@@ -661,19 +661,20 @@ then publishes only the literal validated asset list.
 
 ## Icons
 
-The artwork is a single self-contained `assets/logo.svg`: vector drawing
-elements or an `<image>`/`url()` reference carrying a `data:` URI, never an
-external file or URL. The build copies it into the component's `Resources/`.
+The artwork is `assets/logo.png`, a **real 1024×1024 RGBA PNG**, and
+`assets/logo.svg`, a reference-style **64×64 SVG embedding a PNG data URI**
+whose decoded bytes equal `logo.png`. The convention is **PNG-in-SVG**, not the
+reverse (verified across all three inspirations). The build copies both into
+the component's `Resources/`.
 
 ```sh
 python3 scripts/generate_icons.py
 python3 scripts/generate_icons.py --check
 ```
 
-Replace `assets/logo.svg` for a new icon, then run the first command (or any
-build) to refresh the Resources copy; the second fails when it is stale.
-The script validates that the SVG has intrinsic size, embedded artwork and no
-external references, and rejects anything else.
+Replace both files in `assets/` together, then run the first command (or any
+build) to refresh the Resources copies; the second fails when they are stale.
+The script validates the pair and rejects anything else. Never rename SVG to PNG.
 
 ## Remarks and validation limitations
 

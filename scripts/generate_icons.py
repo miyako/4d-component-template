@@ -1,64 +1,81 @@
 #!/usr/bin/env python3
-"""Validate the embedded artwork in assets/logo.svg and copy it into Resources."""
+"""Validate the logo artwork in assets/ and copy it into the component's Resources folder."""
 import argparse
+import base64
 import json
 from pathlib import Path
-import re
+import struct
 import sys
 import xml.etree.ElementTree as ET
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "logo.svg"
-DRAWING = frozenset({"path", "rect", "circle", "ellipse", "line", "polyline",
-                     "polygon", "text", "image", "use"})
-URL = re.compile(r"url\(\s*['\"]?([^'\")\s]+)")
+NAMES = ("logo.png", "logo.svg")
+XLINK = "{http://www.w3.org/1999/xlink}href"
 
 
-def local(tag):
-    return tag.rsplit("}", 1)[-1]
+def validate_png(png):
+    """Require a well-formed 1024x1024 8-bit RGBA PNG; ancillary chunks are allowed."""
+    if png[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("logo.png is not a PNG")
+    position = 8
+    kinds = []
+    while position < len(png):
+        if position + 12 > len(png):
+            raise ValueError("logo.png is truncated")
+        length = struct.unpack(">I", png[position:position + 4])[0]
+        kind = png[position + 4:position + 8]
+        payload = png[position + 8:position + 8 + length]
+        if len(payload) != length or position + 12 + length > len(png):
+            raise ValueError("logo.png is truncated")
+        checksum = struct.unpack(">I", png[position + 8 + length:position + 12 + length])[0]
+        if checksum != zlib.crc32(kind + payload) & 0xffffffff:
+            raise ValueError("logo.png has a corrupt " + kind.decode("latin-1") + " chunk")
+        if not kinds and kind == b"IHDR" and struct.unpack(">IIBBBBB", payload) != (1024, 1024, 8, 6, 0, 0, 0):
+            raise ValueError("logo.png must be 1024x1024 8-bit RGBA")
+        kinds.append(kind)
+        position += length + 12
+    if not kinds or kinds[0] != b"IHDR" or kinds[-1] != b"IEND" or b"IDAT" not in kinds:
+        raise ValueError("logo.png must start with IHDR, contain IDAT and end with IEND")
 
 
-def embedded(reference):
-    return reference.startswith("data:") or reference.startswith("#")
-
-
-def validate_svg(svg):
-    """Require a self-contained SVG: intrinsic size, embedded artwork, no external references."""
+def validate_svg(svg, png):
+    """Require PNG-in-SVG: one 64x64 <image> whose data URI is byte-identical to logo.png."""
     root = ET.fromstring(svg)
-    if local(root.tag) != "svg":
+    if root.tag != "{http://www.w3.org/2000/svg}svg":
         raise ValueError("logo.svg is not an SVG document")
-    if "viewBox" not in root.attrib and not (root.attrib.get("width") and root.attrib.get("height")):
-        raise ValueError("logo.svg needs a viewBox or width and height")
-    artwork = False
-    for element in root.iter():
-        if local(element.tag) in DRAWING:
-            artwork = True
-        for key, value in element.attrib.items():
-            if local(key) in {"href", "src"} and not embedded(value):
-                raise ValueError("logo.svg must embed its artwork; external reference: " + value[:80])
-            for match in URL.findall(value):
-                if not embedded(match):
-                    raise ValueError("logo.svg must embed its artwork; external reference: " + match[:80])
-    if not artwork:
-        raise ValueError("logo.svg contains no drawing or embedded image")
+    if root.attrib.get("width") != "64" or root.attrib.get("height") != "64":
+        raise ValueError("logo.svg must be 64x64")
+    images = [element for element in root if element.tag == "{http://www.w3.org/2000/svg}image"]
+    if len(images) != 1 or len(root) != 1:
+        raise ValueError("logo.svg must contain exactly one embedded image")
+    href = images[0].attrib.get(XLINK, images[0].attrib.get("href", ""))
+    prefix = "data:image/png;base64,"
+    if not href.startswith(prefix):
+        raise ValueError("logo.svg must embed a PNG data URI")
+    if base64.b64decode("".join(href[len(prefix):].split()), validate=True) != png:
+        raise ValueError("logo.svg must embed exactly assets/logo.png")
 
 
 def generate(root, check=False):
     root = Path(root)
     config = json.loads((root / "template.json").read_text())
-    source = root / "assets" / NAME
+    source = root / "assets"
     directory = root / "component" / config["repository"] / "Resources"
-    svg = source.read_bytes()
-    validate_svg(svg)
-    path = directory / NAME
-    if path.is_symlink():
-        raise ValueError("icon destination must not be a symlink: " + str(path))
-    if check:
-        if not path.is_file() or path.read_bytes() != svg:
-            raise ValueError("icon is missing or stale: " + str(path))
-    else:
-        directory.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(svg)
+    png = (source / "logo.png").read_bytes()
+    svg = (source / "logo.svg").read_bytes()
+    validate_png(png)
+    validate_svg(svg, png)
+    for name, content in zip(NAMES, (png, svg)):
+        path = directory / name
+        if path.is_symlink():
+            raise ValueError("icon destination must not be a symlink: " + str(path))
+        if check:
+            if not path.is_file() or path.read_bytes() != content:
+                raise ValueError("icon is missing or stale: " + str(path))
+        else:
+            directory.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
     return directory
 
 

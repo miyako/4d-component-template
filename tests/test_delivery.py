@@ -124,6 +124,7 @@ class DeliveryTests(unittest.TestCase):
             source = ROOT / ("cli" if json.loads((ROOT / "template.json").read_text())["initialized"] else "cli-starters/" + language) / "licenses" / name
             # Synthetic delivery tests may select an unrelated language after initialization.
             (resources / "licenses" / name).write_bytes(source.read_bytes() if source.is_file() else b"synthetic runtime notice")
+        (resources / "logo.png").write_bytes(b"synthetic PNG fixture")
         (resources / "logo.svg").write_text("<svg/>", encoding="utf-8")
         (resources / "en.lproj").mkdir()
         (resources / "en.lproj" / "syntaxEN.json").write_text("{}", encoding="utf-8")
@@ -177,7 +178,8 @@ class DeliveryTests(unittest.TestCase):
             record(self.root, target, path, True, "synthetic test")
             inputs.append(path)
         (self.root / "assets").mkdir()
-        shutil.copyfile(ROOT / "assets" / "logo.svg", self.root / "assets" / "logo.svg")
+        for name in ("logo.png", "logo.svg"):
+            shutil.copyfile(ROOT / "assets" / name, self.root / "assets" / name)
         with patch.dict(os.environ, {}, clear=True), patch("build_provenance.commit", return_value=None), patch.object(ci_config.subprocess, "run") as run:
             destination = ci_config.assemble(self.root)
         self.assertEqual(run.call_args_list, [
@@ -189,8 +191,8 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(destination, self.mac.parent.parent)
         self.assertEqual(self.mac.stat().st_mode & 0o777, 0o755)
         self.assertEqual(self.windows.read_bytes(), inputs[2].read_bytes())
-        self.assertEqual((destination.parent / "logo.svg").read_bytes(),
-                         (ROOT / "assets" / "logo.svg").read_bytes())
+        for name in ("logo.png", "logo.svg"):
+            self.assertEqual((destination.parent / name).read_bytes(), (ROOT / "assets" / name).read_bytes())
 
     def test_all_languages_preserve_repository_release_asset_identity(self):
         for language in ("go", "rust", "cpp"):
@@ -271,19 +273,21 @@ class DeliveryTests(unittest.TestCase):
             resource.write_bytes(content)
 
     def test_missing_or_empty_component_icon_fails(self):
-        logo = self.component / "Resources" / "logo.svg"
-        original = logo.read_bytes()
-        for empty in (False, True):
-            if empty:
-                logo.write_bytes(b"")
-            else:
-                logo.unlink()
-            with self.subTest(empty=empty), self.assertRaisesRegex(ValueError, "component icon"):
-                self.package()
-            logo.write_bytes(original)
+        for name in ("logo.svg", "logo.png"):
+            logo = self.component / "Resources" / name
+            original = logo.read_bytes()
+            for empty in (False, True):
+                if empty:
+                    logo.write_bytes(b"")
+                else:
+                    logo.unlink()
+                with self.subTest(name=name, empty=empty), self.assertRaisesRegex(ValueError, "component icon"):
+                    self.package()
+                logo.write_bytes(original)
         with zipfile.ZipFile(self.package()) as archive:
             names = archive.namelist()
         self.assertTrue(any(name.endswith("/Resources/logo.svg") for name in names), names)
+        self.assertTrue(any(name.endswith("/Resources/logo.png") for name in names), names)
 
     def test_selected_runtime_notice_missing_or_empty_fails(self):
         notice = self.component / "Resources/licenses/Go-LICENSE.txt"
@@ -417,7 +421,7 @@ class DeliveryTests(unittest.TestCase):
                                     for entry in packed.infolist()))
             self.assertIn(prefix + "Libraries/lib4d-arm64.dylib", names)
             self.assertIn(prefix + "Documentation/Classes/Example.md", names)
-            for name in ("logo.svg", "en.lproj/syntaxEN.json"):
+            for name in ("logo.png", "logo.svg", "en.lproj/syntaxEN.json"):
                 self.assertIn(prefix + "Resources/" + name, names)
             self.assertEqual(archive.read(prefix + "Resources/licenses/LICENSE"), b"test license\n")
             self.assertNotIn(prefix + "LICENSE", names)

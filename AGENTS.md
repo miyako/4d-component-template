@@ -153,7 +153,7 @@ and feature contract explicitly; a repository name alone is not a feature design
 The initializer validates/stages identity rewrites, renames the component root,
 project/catalog and deterministic catalog UUID, XML namespace, CLI manifests,
 package metadata, README/class examples and host fixtures. It retains only the
-selected starter in `cli/`, removes `cli-starters/`, preserves the icon and
+selected starter in `cli/`, removes `cli-starters/`, preserves binary icons and
 marks initialization complete. Identical repetition is a no-op; conflicting
 reconfiguration is rejected. It invokes **no toolchain** and records the feature
 description only. Complete the
@@ -217,7 +217,7 @@ Update these surfaces together, preserving reusable infrastructure:
    actual compiler and verify the new class appears; never retain stale Greeting
    completion metadata.
 8. Redistribution notices under `component/<name>/Resources/licenses/`, and the
-   `assets/logo.svg` with its Resources copy only if the feature requires
+   `assets/` logo pair with its Resources copies only if the feature requires
    artwork changes.
 
 Keep `_CLI`, `_Process` and `_CaptureError` generic. Feature validators and
@@ -920,15 +920,16 @@ cross-build or optional skipped workflow as passed.
 
 ## 8. Icons, licensing and optional signing
 
-The logo artwork is a single self-contained `assets/logo.svg`: vector drawing
-elements or `<image>`/`url()` references carrying `data:` URIs, never external
-files or URLs. `scripts/generate_icons.py` validates that intrinsic size
-(`viewBox` or `width`/`height`), embedded artwork and no external references are
-present, then copies it into the component's `Resources/`; `ci_config.py
-assemble` runs the same copy during the build, and `--check` fails CI when the
-committed Resources copy is stale. `package_component.py` refuses to package a
-component without `Resources/logo.svg`: 4D's Dependency manager and the 4D
-Corner list display it. The checks validate the format, not the artwork, so
+The logo artwork lives in `assets/logo.png` and `assets/logo.svg`; replace both
+together. `logo.png` is a real 1024x1024 8-bit RGBA PNG (ancillary chunks such as
+`sRGB`/`eXIf` are allowed) and `logo.svg` is a 64x64 SVG with one `<image>` whose
+data URI is the byte-identical PNG: **PNG-in-SVG**, not the reverse. Never rename
+SVG to PNG. `scripts/generate_icons.py` validates both and copies them into the
+component's `Resources/`; `ci_config.py assemble` runs the same copy during the
+build, and `--check` fails CI when the committed Resources copies are stale.
+`package_component.py` refuses to package a component without both icons:
+4D's Dependency manager and the 4D Corner list display `Resources/logo.svg`
+(preferred) or `logo.png`. The checks validate the format, not the artwork, so
 look at the icon before a release (a misspelled name in the artwork once
 shipped); a published release cannot be corrected in place.
 
