@@ -15,7 +15,7 @@ XLINK = "{http://www.w3.org/1999/xlink}href"
 
 
 def validate_png(png):
-    """Require a well-formed 1024x1024 8-bit RGBA PNG; ancillary chunks are allowed."""
+    """Require a well-formed 512x512 8-bit RGBA PNG; ancillary chunks are allowed."""
     if png[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("logo.png is not a PNG")
     position = 8
@@ -31,8 +31,8 @@ def validate_png(png):
         checksum = struct.unpack(">I", png[position + 8 + length:position + 12 + length])[0]
         if checksum != zlib.crc32(kind + payload) & 0xffffffff:
             raise ValueError("logo.png has a corrupt " + kind.decode("latin-1") + " chunk")
-        if not kinds and kind == b"IHDR" and struct.unpack(">IIBBBBB", payload) != (1024, 1024, 8, 6, 0, 0, 0):
-            raise ValueError("logo.png must be 1024x1024 8-bit RGBA")
+        if not kinds and kind == b"IHDR" and struct.unpack(">IIBBBBB", payload) != (512, 512, 8, 6, 0, 0, 0):
+            raise ValueError("logo.png must be 512x512 8-bit RGBA")
         kinds.append(kind)
         position += length + 12
     if not kinds or kinds[0] != b"IHDR" or kinds[-1] != b"IEND" or b"IDAT" not in kinds:

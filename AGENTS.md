@@ -921,7 +921,7 @@ cross-build or optional skipped workflow as passed.
 ## 8. Icons, licensing and optional signing
 
 The logo artwork lives in `assets/logo.png` and `assets/logo.svg`; replace both
-together. `logo.png` is a real 1024x1024 8-bit RGBA PNG (ancillary chunks such as
+together. `logo.png` is a real 512x512 8-bit RGBA PNG (ancillary chunks such as
 `sRGB`/`eXIf` are allowed) and `logo.svg` is a 64x64 SVG with one `<image>` whose
 data URI is the byte-identical PNG: **PNG-in-SVG**, not the reverse. Never rename
 SVG to PNG. `scripts/generate_icons.py` validates both and copies them into the

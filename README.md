@@ -661,7 +661,7 @@ then publishes only the literal validated asset list.
 
 ## Icons
 
-The artwork is `assets/logo.png`, a **real 1024×1024 RGBA PNG**, and
+The artwork is `assets/logo.png`, a **real 512×512 RGBA PNG**, and
 `assets/logo.svg`, a reference-style **64×64 SVG embedding a PNG data URI**
 whose decoded bytes equal `logo.png`. The convention is **PNG-in-SVG**, not the
 reverse (verified across all three inspirations). The build copies both into

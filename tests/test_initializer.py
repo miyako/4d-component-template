@@ -171,7 +171,7 @@ class IconTests(unittest.TestCase):
         resources = ROOT / "component" / name / "Resources"
         png = (resources / "logo.png").read_bytes()
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(struct.unpack(">IIBBBBB", png[16:29]), (1024, 1024, 8, 6, 0, 0, 0))
+        self.assertEqual(struct.unpack(">IIBBBBB", png[16:29]), (512, 512, 8, 6, 0, 0, 0))
         position = 8
         compressed = b""
         kinds = []
@@ -189,7 +189,7 @@ class IconTests(unittest.TestCase):
         self.assertEqual(kinds[0], b"IHDR")
         self.assertEqual(kinds[-1], b"IEND")
         self.assertEqual({kind for kind in kinds if kind[:1].isupper()}, {b"IHDR", b"IDAT", b"IEND"})
-        self.assertEqual(len(zlib.decompress(compressed)), 1024 * (1 + 1024 * 4))
+        self.assertEqual(len(zlib.decompress(compressed)), 512 * (1 + 512 * 4))
         svg = ET.parse(resources / "logo.svg").getroot()
         href = svg[0].attrib["{http://www.w3.org/1999/xlink}href"]
         self.assertTrue(href.startswith("data:image/png;base64,"))
