@@ -12,7 +12,8 @@ from build_provenance import commit, sha256, verify
 from ci_config import ROOT, TARGETS, assemble, load_config, require_tool4d_host
 from compile_component import compile_component
 from package_component import package, unpack_for_test, validate_compile
-from release_assets import verify_signing_proof
+from release_assets import verify_signing_proof, verify_windows_signing
+from sign_release import release_policies
 from test_4d import test_4d
 
 
@@ -27,10 +28,11 @@ def accept(root, repository, tool4d, tag=None, require_apple_signing=False):
         "host": {"system": platform.system(), "machine": platform.machine()},
         "started_at": datetime.now(timezone.utc).isoformat(),
         "result": "failed", "finished": False, "release_ready": False,
+        "windows_signing_required": False,
         "steps": {name: {"status": "not_run", "reason": "not exercised"} for name in (
             *("cli_test_" + target for target in TARGETS), "assembly", "source_host",
             "compile", "package", "unsigned_compiled_host", "compiled_host", "native_intel_4d", "windows_4d",
-            "signing", "signing_proof", "release_download")},
+            "signing", "signing_proof", "windows_signing", "release_download")},
     }
 
     def save():
@@ -50,6 +52,8 @@ def accept(root, repository, tool4d, tag=None, require_apple_signing=False):
     try:
         config = load_config(root, initialized=True, repository=repository, tag=tag)
         report["configuration"] = config
+        _, windows_signing_required = release_policies(root)
+        report["windows_signing_required"] = windows_signing_required
         require_tool4d_host()
         tool = Path(tool4d).resolve()
         version = subprocess.run([str(tool), "--version"], check=True, capture_output=True,
@@ -64,6 +68,11 @@ def accept(root, repository, tool4d, tag=None, require_apple_signing=False):
             if manifest.get("execution") != "passed":
                 raise ValueError("hosted acceptance requires native CLI execution: " + target)
             report["steps"]["cli_test_" + target] = {"status": "passed", "details": manifest}
+            if target == "windows-x64" and windows_signing_required and tag is not None:
+                if not isinstance(manifest.get("windows_signing"), dict):
+                    raise ValueError("Windows signing policy requires central signed-artifact acceptance")
+                proof = verify_windows_signing(manifest, config, repository, report["commit"])
+                report["steps"]["windows_signing"] = {"status": "passed", "details": proof}
         step("assembly", lambda: assemble(root))
         source = step("source_host", lambda: test_4d(root, tool))
         (output.parent / "source-host-status.json").write_text(json.dumps(source, indent=2) + "\n")

@@ -76,35 +76,53 @@ def redact(text, secrets):
     return text
 
 
-def release_policy(root=ROOT):
+def release_policies(root=ROOT):
     config = load_config(root, initialized=True)
     path = Path(root) / "release-policy.json"
     if not path.exists() and not path.is_symlink():
-        return False
+        return False, False
     if path.is_symlink() or not path.is_file():
         raise SigningError("release-policy.json must be a regular file")
     policy = json.loads(path.read_text(encoding="utf-8"))
+    allowed = {"schema", "apple_notarized_versions", "windows_authenticode_versions"}
     if (not isinstance(policy, dict)
-            or set(policy) != {"schema", "apple_notarized_versions"}
+            or not {"schema", "apple_notarized_versions"} <= set(policy)
+            or set(policy) - allowed
             or type(policy["schema"]) is not int or policy["schema"] != 1
-            or not isinstance(policy["apple_notarized_versions"], list)):
+            or not isinstance(policy["apple_notarized_versions"], list)
+            or not isinstance(policy.get("windows_authenticode_versions", []), list)):
         raise SigningError("invalid release-policy.json schema")
-    versions = policy["apple_notarized_versions"]
-    if versions == ["*"]:
-        return True  # sign every version; no per-release policy edit needed
-    if (any(not isinstance(version, str) or not re.fullmatch(SEMVER, version, re.ASCII)
-            for version in versions) or len(set(versions)) != len(versions)):
-        raise SigningError("invalid apple_notarized_versions")
-    return config["version"] in versions
+    result = []
+    for key in ("apple_notarized_versions", "windows_authenticode_versions"):
+        versions = policy.get(key, [])
+        if versions == ["*"]:
+            result.append(True)
+        else:
+            if (any(not isinstance(version, str) or not re.fullmatch(SEMVER, version, re.ASCII)
+                    for version in versions) or len(set(versions)) != len(versions)):
+                raise SigningError("invalid " + key)
+            result.append(config["version"] in versions)
+    return tuple(result)
+
+
+def release_policy(root=ROOT):
+    return release_policies(root)[0]
 
 
 def policy_command(root=ROOT, env=None, *, require_apple_signing=False):
     env = os.environ if env is None else env
-    enabled = release_policy(root) or require_apple_signing
+    apple_signing, windows_signing = release_policies(root)
+    enabled = apple_signing or require_apple_signing
     if env.get("GITHUB_OUTPUT"):
         with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
             output.write("apple_signing=" + str(enabled).lower() + "\n")
-    print("apple-notarized" if enabled else "unsigned")
+            output.write("windows_signing=" + str(windows_signing).lower() + "\n")
+    statuses = []
+    if enabled:
+        statuses.append("apple-notarized")
+    if windows_signing:
+        statuses.append("windows-authenticode")
+    print(", ".join(statuses) if statuses else "unsigned")
     return enabled
 
 

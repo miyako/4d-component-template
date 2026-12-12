@@ -103,6 +103,20 @@ class HostedAcceptanceTests(unittest.TestCase):
             self.assertEqual(self.host_calls, [])
         self.assertFalse((self.root / "dist/example-component.acceptance.json").exists())
 
+    def test_windows_policy_is_required_only_for_release_tag_acceptance(self):
+        (self.root / "release-policy.json").write_text(json.dumps({
+            "schema": 1, "apple_notarized_versions": [],
+            "windows_authenticode_versions": ["0.1.0"],
+        }))
+        report = self.accept(tag=None)
+        self.assertTrue(report["windows_signing_required"])
+        self.assertEqual(report["steps"]["windows_signing"]["status"], "not_run")
+        with self.assertRaisesRegex(ValueError, "central signed-artifact acceptance"):
+            self.accept(tag="0.1.0")
+        failed = json.loads((self.root / "build/hosted-acceptance.json").read_text())
+        self.assertFalse(failed["finished"])
+        self.assertEqual(self.host_calls, [False, True])
+
     def test_final_host_failure_retains_failure_not_stable_acceptance(self):
         with patch.object(self, "host", side_effect=[
                 {"success": True, "finished": True, "compiled": False},

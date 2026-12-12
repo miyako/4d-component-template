@@ -600,7 +600,16 @@ It never edits the compiler marker or signs the original compiler outputs.
 The helper signs a DMG, requires notarization JSON **Accepted**, staples and
 validates that DMG, mounts the final container and repacks the dependency-manager
 ZIP from its actual contents. Temporary keychain, certificate and owned mounts
-are cleaned on success or failure. Windows Authenticode is not implemented.
+are cleaned on success or failure. Windows Authenticode signing is available
+for the bundled Windows CLI through the centrally controlled reusable workflow
+`miyako/4d-windows-signing/.github/workflows/sign-windows.yml` pinned at
+`64b109de5473650452815bffe045dc2006abfaf4`. It signs only the Windows `.exe`
+inside the component; this template does not ship a `.4DX` plug-in. The
+`release-policy.json` `windows_authenticode_versions` list defaults to empty
+(unsigned); opting in requires central repository/workflow authorization first.
+The shared central policy currently authorizes Shadow only, so this template is
+not enrolled and must remain unsigned until explicitly added to that policy.
+No per-repository Azure credentials are used.
 
 The release stage source-tests, compiles, packages and tests the unsigned
 component before signing, then unpacks the **final ZIP** and requires actual
@@ -612,10 +621,18 @@ Signing timestamps/notarization are not bit-for-bit reproducibility promises.
 
 Accepted release artifacts contain `REPOSITORY.zip`,
 `REPOSITORY.acceptance.json`, and in signed mode `REPOSITORY.dmg` plus
-`REPOSITORY-signing.json`. The acceptance report binds all asset hashes/sizes,
+`REPOSITORY-signing.json`; Windows-signing evidence is bound into the Windows
+build manifest and adjacent acceptance report. The Build workflow stages the
+native Windows CLI, calls the pinned central signer with the uploaded
+artifact ID/digest, rechecks both artifact digests against GitHub's repository,
+run, revision and expiry metadata, then validates central evidence and the
+Authenticode signature,
+then passes the signed executable through the unchanged component compile,
+package and compiled-host gates. The acceptance report binds all asset hashes/sizes,
 source revision, native manifests, compiler provenance, unsigned host and exact
 final compiled-host results. Publication verifies the downloaded artifact set
-again and refuses missing, modified, mixed-revision or unvalidated assets.
+again, including the final ZIP's Windows executable against its native build
+manifest, and refuses missing, modified, mixed-revision or unvalidated assets.
 Download the ZIP for Dependency manager/manual `.4dbase` installation, or mount
 the signed DMG for the same component payload. Preserve both evidence JSON files
 with the artifacts. Native Intel/Windows 4D, installed-release downloads and
