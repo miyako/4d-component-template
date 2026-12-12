@@ -198,6 +198,28 @@ class WorkflowTests(unittest.TestCase):
         (self.root / "release-policy.json").unlink()
         self.assertEqual(workflow_contract.validate(self.root)["status"], "passed")
 
+    def test_central_windows_signer_is_pinned_and_uses_artifact_provenance(self):
+        cases = (
+            lambda d: d["jobs"]["windows_sign"].update(
+                uses="miyako/4d-windows-signing/.github/workflows/sign-windows.yml@main"),
+            lambda d: d["jobs"]["windows_sign"]["with"].update(
+                **{"unsigned-artifact-digest": "unverified"}),
+            lambda d: d["jobs"]["windows_stage"]["steps"][-1]["with"].update(
+                name="windows-unsigned"),
+            lambda d: d["jobs"]["windows_verify"]["steps"][3]["with"].update(
+                path="build/unverified"),
+            lambda d: d["jobs"]["windows_sign"].update(
+                permissions={"contents": "read"}),
+            lambda d: d["jobs"]["preflight"]["outputs"].update(windows_signing="false"),
+        )
+        original = (self.root / ".github/workflows/build.yml").read_text()
+        for action in cases:
+            with self.subTest(action=action):
+                self.mutate("build", action)
+                with self.assertRaises(ValueError):
+                    workflow_contract.validate(self.root)
+                (self.root / ".github/workflows/build.yml").write_text(original)
+
 
 if __name__ == "__main__":
     unittest.main()

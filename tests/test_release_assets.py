@@ -1,10 +1,13 @@
 """Publication verifies downloaded bytes and full host contracts; gh is always mocked."""
 import copy
+import hashlib
+import io
 import json
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -28,6 +31,7 @@ class ReleaseAssetsTests(unittest.TestCase):
         self.report = {
             "schema": 1, "scope": "hosted", "commit": self.revision,
             "finished": True, "result": "partial", "release_ready": False,
+            "windows_signing_required": False,
             "configuration": self.fixture.config,
             "steps": {
                 "assembly": {"status": "passed"}, "package": {"status": "passed"},
@@ -35,6 +39,7 @@ class ReleaseAssetsTests(unittest.TestCase):
                 "source_host": {"status": "passed", "details": test_host_runner.valid_status(False)},
                 "compiled_host": {"status": "passed", "details": test_host_runner.valid_status(True)},
                 "signing": {"status": "not_run"},
+                "windows_signing": {"status": "not_run"},
             },
             "assets": [{"path": "dist/" + archive.name, "sha256": release_assets.sha256(archive),
                         "bytes": archive.stat().st_size}],
@@ -44,6 +49,8 @@ class ReleaseAssetsTests(unittest.TestCase):
                 "status": "passed", "details": {
                     "target": target, "execution": "passed", "commit": self.revision,
                     "source_sha256": release_assets.source_digest(self.root)}}
+        self.report["steps"]["cli_test_windows-x64"]["details"]["binary_sha256"] = (
+            release_assets.sha256(self.fixture.windows))
         self.report["artifact"] = self.report["assets"][0]
         self.save()
 
@@ -98,6 +105,49 @@ class ReleaseAssetsTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "native build evidence"):
                 self.verify()
 
+    def test_final_windows_executable_must_match_native_manifest(self):
+        manifest = self.report["steps"]["cli_test_windows-x64"]["details"]
+        original = manifest["binary_sha256"]
+        for value in (None, "0" * 64):
+            manifest["binary_sha256"] = value
+            self.save()
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Windows"):
+                self.verify()
+        manifest["binary_sha256"] = original
+        archive = self.root / self.report["artifact"]["path"]
+        with zipfile.ZipFile(archive) as source:
+            files = [(entry, source.read(entry)) for entry in source.infolist()]
+        altered = io.BytesIO()
+        with zipfile.ZipFile(altered, "w") as packed:
+            for entry, content in files:
+                if entry.filename.endswith("/Windows/example-cli.exe"):
+                    content += b"modified"
+                packed.writestr(entry, content)
+        archive.write_bytes(altered.getvalue())
+        self.report["artifact"].update(sha256=release_assets.sha256(archive), bytes=archive.stat().st_size)
+        self.save()
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.verify()
+
+    def test_final_zip_rejects_case_colliding_windows_executables(self):
+        archive = self.root / self.report["artifact"]["path"]
+        with zipfile.ZipFile(archive, "a") as packed:
+            packed.writestr(
+                "example-component.4dbase/Resources/bin/windows/example-cli.exe",
+                self.fixture.windows.read_bytes())
+        self.report["artifact"].update(sha256=release_assets.sha256(archive), bytes=archive.stat().st_size)
+        self.save()
+        with self.assertRaisesRegex(ValueError, "exactly the configured Windows executable"):
+            self.verify()
+
+    def test_invalid_zip_cannot_pass_even_with_matching_asset_hash(self):
+        archive = self.root / self.report["artifact"]["path"]
+        archive.write_bytes(b"not a zip")
+        self.report["artifact"].update(sha256=release_assets.sha256(archive), bytes=archive.stat().st_size)
+        self.save()
+        with self.assertRaisesRegex(ValueError, "ZIP is invalid"):
+            self.verify()
+
     def test_tampered_extra_or_traversal_assets_fail(self):
         archive = self.root / self.report["artifact"]["path"]
         original = archive.read_bytes()
@@ -132,6 +182,98 @@ class ReleaseAssetsTests(unittest.TestCase):
         (self.root / "release-policy.json").write_text(
             '{"schema":1,"apple_notarized_versions":["0.1.0"]}')
         with self.assertRaisesRegex(ValueError, "cannot downgrade"):
+            self.verify()
+
+    def test_windows_signing_policy_requires_exact_central_evidence(self):
+        archive = self.root / self.report["artifact"]["path"]
+        signed_binary = b"signed Windows executable"
+        with zipfile.ZipFile(archive) as source:
+            files = [(entry, source.read(entry)) for entry in source.infolist()]
+        altered = io.BytesIO()
+        with zipfile.ZipFile(altered, "w") as packed:
+            for entry, content in files:
+                if entry.filename.endswith("/Resources/bin/Windows/example-cli.exe"):
+                    content = signed_binary
+                packed.writestr(entry, content)
+        archive.write_bytes(altered.getvalue())
+        manifest = self.report["steps"]["cli_test_windows-x64"]["details"]
+        unsigned_hash = manifest["binary_sha256"]
+        manifest["binary_sha256"] = hashlib.sha256(signed_binary).hexdigest()
+        signing = {
+            "service_workflow_ref": (
+                "miyako/4d-windows-signing/.github/workflows/sign-windows.yml"
+                "@64b109de5473650452815bffe045dc2006abfaf4"),
+            "policy_ref": "miyako/4d-windows-signing@refs/heads/main",
+            "policy_sha": "b" * 40,
+            "unsigned_artifact_id": "345678",
+            "unsigned_artifact_digest": "1" * 64,
+            "signed_artifact_id": "456789",
+            "signed_artifact_digest": "2" * 64,
+            "unsigned_artifact_metadata": {
+                "id": "345678", "name": "windows-unsigned-789012-2",
+                "digest": "1" * 64, "run_id": "789012",
+                "repository_id": "123456", "head_sha": self.revision, "size_in_bytes": 100,
+            },
+            "signed_artifact_metadata": {
+                "id": "456789", "name": "windows-signed-789012-2",
+                "digest": "2" * 64, "run_id": "789012",
+                "repository_id": "123456", "head_sha": self.revision, "size_in_bytes": 200,
+            },
+            "unsigned_binary_sha256": unsigned_hash,
+            "binary_sha256": manifest["binary_sha256"],
+            "evidence": {
+                "schema_version": 1,
+                "source": {
+                    "repository": "owner/example-component",
+                    "repository_id": "123456",
+                    "owner_id": "654321",
+                    "workflow_ref": "owner/example-component/.github/workflows/build.yml@refs/heads/main",
+                    "service_workflow_ref": (
+                        "miyako/4d-windows-signing/.github/workflows/sign-windows.yml"
+                        "@64b109de5473650452815bffe045dc2006abfaf4"),
+                    "ref": "refs/heads/main",
+                    "event": "workflow_dispatch",
+                    "commit": self.revision,
+                    "run_id": "789012",
+                    "run_attempt": "2",
+                    "artifact_id": "345678",
+                    "artifact_sha256": "1" * 64,
+                    "policy_ref": "miyako/4d-windows-signing@refs/heads/main",
+                    "policy_sha": "b" * 40,
+                },
+                "files": [{
+                    "path": "example-cli.exe",
+                    "original_sha256": unsigned_hash,
+                    "signed_sha256": manifest["binary_sha256"],
+                    "signature": {
+                        "valid": True, "timestamped": True, "subject": "CN=Example",
+                        "profile_eku": "publisher", "signer_root_sha256": "c" * 64,
+                        "timestamp_root_sha256": "d" * 64,
+                    },
+                }],
+            },
+        }
+        manifest["windows_signing"] = signing
+        self.report["windows_signing_required"] = True
+        self.report["steps"]["windows_signing"] = {"status": "passed", "details": signing}
+        (self.root / "release-policy.json").write_text(json.dumps({
+            "schema": 1, "apple_notarized_versions": [],
+            "windows_authenticode_versions": ["0.1.0"],
+        }))
+        self.report["assets"][0].update(
+            sha256=release_assets.sha256(archive), bytes=archive.stat().st_size)
+        self.report["artifact"] = self.report["assets"][0]
+        self.save()
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(len(self.verify()), 2)
+        signing["signed_artifact_metadata"]["digest"] = "0" * 64
+        self.save()
+        with self.assertRaisesRegex(ValueError, "artifact metadata"):
+            self.verify()
+        signing["signed_artifact_metadata"]["digest"] = "2" * 64
+        self.report["steps"]["windows_signing"] = {"status": "not_run"}
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Windows signing policy"):
             self.verify()
 
     def signed_assets(self):

@@ -199,7 +199,29 @@ class SigningTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()) as text:
                 self.assertEqual(signing.policy_command(self.root, {"GITHUB_OUTPUT": str(output)}), expected)
             self.assertEqual(text.getvalue().strip(), "apple-notarized" if expected else "unsigned")
-        self.assertEqual(output.read_text(), "apple_signing=false\napple_signing=true\napple_signing=false\napple_signing=true\n")
+        self.assertEqual(output.read_text(), "".join(
+            "apple_signing=" + str(value).lower() + "\nwindows_signing=false\n"
+            for value in (False, True, False, True)))
+
+    def test_windows_signing_policy_is_separate_and_version_gated(self):
+        for versions, expected in (([], False), (["0.1.0"], True), (["0.2.0"], False), (["*"], True)):
+            self.policy.write_text(json.dumps({
+                "schema": 1, "apple_notarized_versions": [],
+                "windows_authenticode_versions": versions,
+            }))
+            self.assertEqual(signing.release_policies(self.root), (False, expected))
+        output = self.root / "windows-output"
+        with contextlib.redirect_stdout(io.StringIO()) as text:
+            signing.policy_command(self.root, {"GITHUB_OUTPUT": str(output)})
+        self.assertEqual(text.getvalue().strip(), "windows-authenticode")
+        self.assertEqual(output.read_text(), "apple_signing=false\nwindows_signing=true\n")
+        for versions in ("*", ["*", "0.1.0"], ["v0.1.0"], ["0.1.0", "0.1.0"], [None]):
+            self.policy.write_text(json.dumps({
+                "schema": 1, "apple_notarized_versions": [],
+                "windows_authenticode_versions": versions,
+            }))
+            with self.subTest(versions=versions), self.assertRaises(ValueError):
+                signing.release_policies(self.root)
 
     def test_malformed_policy_fails(self):
         for policy in ("{", "[]", '{"schema":true,"apple_notarized_versions":[]}',
@@ -224,7 +246,7 @@ class SigningTests(unittest.TestCase):
             self.assertTrue(signing.policy_command(
                 self.root, {"GITHUB_OUTPUT": str(output)}, require_apple_signing=True))
         self.assertEqual(text.getvalue().strip(), "apple-notarized")
-        self.assertEqual(output.read_text(), "apple_signing=true\n")
+        self.assertEqual(output.read_text(), "apple_signing=true\nwindows_signing=false\n")
         proof = self.sign(require_apple_signing=True)
         self.assertEqual(proof["notarization"]["status"], "Accepted")
         self.policy.write_text('{"schema":1,"apple_notarized_versions":["0.1.0"]}')

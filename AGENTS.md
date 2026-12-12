@@ -829,7 +829,10 @@ The same input commit must bind all native manifests and acceptance evidence.
 Signing policy is read at that exact dispatch SHA; there is no manual override.
 Only after compilation and exact final-host success does `release_assets.py`
 verify downloaded ZIP/DMG/proof bytes, accepted hashes/sizes, revision, native
-manifests and full source/final-host contracts. It then verifies main ancestry,
+manifests and full source/final-host contracts. It also checks that the Windows
+executable inside the final ZIP matches the accepted Windows build manifest;
+when central signing is required, the manifest additionally binds central
+evidence and the locally verified Authenticode signature. It then verifies main ancestry,
 checks remote tag/release collisions again, atomically creates a new
 prefix-free `X.Y.Z` tag at the accepted SHA and invokes `gh release create --verify-tag`
 with a literal validated asset list. GitHub's create-ref API rejects collisions
@@ -961,13 +964,32 @@ existing `.4dbase` layout without introducing an application `Contents/` tree.
 
 `release-policy.json` is independent of template identity and is preserved by
 initialization. It defaults to
-`{"schema":1,"apple_notarized_versions":[]}`. List exact component versions
-without `v` to require signed releases; commit the policy before running Build
-for that next version. Or set the list to exactly `["*"]` to sign **every**
-version with no per-release policy edit (`"*"` cannot be mixed with versions).
-A missing policy or unlisted version means unsigned, malformed policy fails
-closed. The helper's `--require-apple-signing` can only escalate, never
-downgrade policy; the Build workflow has no input for it.
+`{"schema":1,"apple_notarized_versions":[],"windows_authenticode_versions":[]}`.
+List exact component versions without `v` to require Apple-signed releases; set
+the list to exactly `["*"]` to sign every version. Independently,
+`windows_authenticode_versions` opts exact versions into central Windows CLI
+signing, with the same `["*"]` form. Both lists default to empty/unsigned;
+malformed policy fails closed. Commit policy before running Build.
+Apple's `--require-apple-signing` can only escalate, never downgrade policy;
+Build has no signing input.
+
+Windows signing stages only the native `Resources/bin/Windows/<cli>.exe`,
+passing the run-specific unsigned artifact ID and digest to
+`miyako/4d-windows-signing/.github/workflows/sign-windows.yml` pinned at
+`64b109de5473650452815bffe045dc2006abfaf4`. The central reusable workflow
+enforces repository/workflow/event authorization before Azure login; no
+per-repository Azure secrets or direct caller OIDC are permitted. The template
+is currently not centrally authorized (the central policy authorizes Shadow
+only), so keep `windows_authenticode_versions` empty until the central policy
+and federation explicitly enroll this repository. Central output IDs/digests
+are rechecked against GitHub artifact metadata (digest, repository, run,
+revision and expiry); central evidence, original/signed PE hashes,
+publisher/profile/timestamp roots, Windows Authenticode validation and signed
+CLI vectors are bound into the accepted native manifest. That signed executable
+then passes the existing component compile/package/compiled-host gates;
+publication checks the final ZIP hash against the manifest. The component does
+not ship `.4DX` plug-ins; this policy does not sign `.4DZ` archives or any
+other executables.
 `scripts/sign_release.py policy --root .` emits `apple_signing` without accessing
 secrets; the workflow passes credentials only to the policy-true stage.
 Merely registering secrets does not change policy, and no secret below is
@@ -991,7 +1013,8 @@ binds all final asset hashes, refusing changes during host testing. Stable
 outputs are `dist/<repository>.zip`, `.dmg`, `-signing.json` and
 `.acceptance.json`; the latter contains distinct source/compiler/unsigned-host/
 signing/final-host evidence. Signing timestamps and notarization are not
-bit-for-bit reproducibility promises. Windows Authenticode is not implemented.
+bit-for-bit reproducibility promises. Windows Authenticode, when explicitly
+opted in and centrally authorized, applies only to the bundled Windows CLI.
 Never claim a template fixture was Apple-signed using another destination's
 credentials or that a successful CLI/notary check proves native Intel/Windows
 4D loading or Dependency manager installation.
