@@ -693,6 +693,15 @@ Replace both files in `assets/` together, then run the first command (or any
 build) to refresh the Resources copies; the second fails when they are stale.
 The script validates the pair and rejects anything else. Never rename SVG to PNG.
 
+## 4D language and project-mode findings
+
+[4D-PROJECT-FINDINGS.md](4D-PROJECT-FINDINGS.md) collects generic 4D 21 R5
+project-mode lessons measured with `tool4d`: ORDA `fromCollection()` return
+types and uuid indexes, `#DECLARE` return typing and expression precedence,
+headless `Form` access, form/printer bindings, non-ASCII file opening, compile
+gates and error-handler patterns. These complement the CLI-component rules in
+[AGENTS.md](AGENTS.md).
+
 ## Remarks and validation limitations
 
 No PDF settings/algorithms, tables/authentication schema, async queue, network
