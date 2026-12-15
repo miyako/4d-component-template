@@ -25,6 +25,11 @@ shell commands. Read the playbook directly if the client does not load the skill
 Follow the dedicated [workflow-building phase](AGENTS.md#workflow-adoption-and-reference-boundaries)
 after initialization; inherited YAML alone does not complete repository setup.
 
+Working directly in a 4D project's forms and methods? See
+[UI, runtime and tooling notes from a FileMaker port](docs/4d-project-ui-runtime-notes.md)
+for verified traps (`SET TIMER` ticks, zero-padding overflow, listbox selection
+loss, `customBackgroundPicture` rendering, and GUI-driven catalog rewrites).
+
 ## Use this template
 
 Click **Use this template → Create a new repository**, then prompt your agent:
