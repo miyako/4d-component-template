@@ -25,6 +25,11 @@ shell commands. Read the playbook directly if the client does not load the skill
 Follow the dedicated [workflow-building phase](AGENTS.md#workflow-adoption-and-reference-boundaries)
 after initialization; inherited YAML alone does not complete repository setup.
 
+Working on the embedded 4D project sources themselves? See
+[field notes from a real project port](docs/4d-project-field-notes.md) for
+verified runtime traps (`String(Null)` → `"null"`, entity attribute drift,
+`.4DForm` dead keys, stale derived data).
+
 ## Use this template
 
 Click **Use this template → Create a new repository**, then prompt your agent:
