@@ -707,6 +707,15 @@ including `Is compiled mode = True`. Hosted Windows/macOS Intel, Windows **4D** 
 download from a new release, and signing are separate observations; Python or
 CLI tests alone do not prove them. See PR results for exact observed checks.
 
+## Field notes from a FileMaker port
+
+[4D-APP-FLOW-FINDINGS.md](4D-APP-FLOW-FINDINGS.md) collects generic 4D 21 R5
+project-mode lessons measured while fixing a FileMaker → 4D port: blocking vs
+non-blocking startup `DIALOG`, window-title singleton guards and stale-window
+`CALL FORM`, catalog primary-key indexes that 4D deletes when undeclared,
+zero-padded number ordering, compile-only undeclared-variable errors, and the
+window commands `tool4d` cannot exercise.
+
 ## Licensing and provenance
 
 New scaffold, CLI starters, tests and original icon are **MIT**: [LICENSE](LICENSE).
