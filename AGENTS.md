@@ -372,6 +372,99 @@ generic build/host runner merely to accommodate random output.
 Keep tokens in IDE-generated code; plain command names in this scaffold are
 intentional and accepted by the compiler.
 
+### 4D 21 R5 language, ORDA, form and tool4d notes
+
+Observed while porting a non-component 4D 21 R5 project; these apply to
+component and host code alike.
+
+* **Compile-only signature traps.** `OB Copy($o; *)` is rejected by the 21.x
+  compiler (`Incompatible type`); use `OB Copy($o; True)` for a deep copy.
+  One-parameter `Round($v)` also fails `Compile project` (`Missing
+  parameters`); write `Round($v; 0)`. `tool4d-lsp-stdio validate` can report
+  zero diagnostics for code the real compiler rejects, so run both checks.
+* **Identifiers and operators.** Method names are limited to 31 characters
+  ([Identifiers](https://developer.4d.com/docs/Concepts/identifiers)); an
+  overlong name reports `Syntax error` at every call site, not at its own
+  definition. Arithmetic has no precedence (evaluated strictly left to
+  right), and there is no implicit number-to-text conversion: parenthesize
+  mixed expressions and wrap numbers with `String($n)`.
+* **`Value type` and object numbers.** Use `Is real`, `Is integer` or
+  `Is longint`; `Is number` is not a constant (evaluates to 0, so
+  `Value type(...)=Is number` is silently always false). Numeric object
+  properties, including literals in `New object(...)`, are Real; accept Real
+  or normalize before comparing to an integer. `Value type` returns an
+  Integer — format it with `String(Value type($x))`.
+* **Ignorable characters in `Position` and `=`.** Linguistic comparison
+  ignores C0 control characters (and other Unicode ignorables):
+  `"a"+Char(1)+"b"="ab"` is True and `Position(Char(1); $s)` returns 1 for
+  any non-empty string. Use the `*` option
+  (`Position(Char(1); $s; 1; *)`) or `Length`/`Character code` checks when
+  testing sanitizers or binary-sensitive text.
+* **Procedures return no value.** `CONFIRM` and `DIALOG` expose their result
+  through the `OK` system variable; `$ok:=CONFIRM(...)` or
+  `$ok:=DIALOG(...)` does not behave as a function and fails compilation.
+  `Select document` also returns only the file *name*; the full path arrives
+  in the `DOCUMENT` system variable in system-style (`:` on macOS) form, so
+  pass `Convert path system to POSIX(Document)` to `File`/`Folder` APIs
+  (which default to POSIX). The old `Replace` constant does not resolve in
+  21 R5, and `File name entry` is the option that allows typing a new name.
+* **`Collection.orderBy()`** returns a new sorted collection rather than
+  sorting in place, and rejects boolean criteria (`[45] Field or variable
+  expected` for `"isFirst desc"`). Precompute one numeric sort key and
+  capture the returned collection.
+* **ORDA query and selection rules.** `ds.X.query("field :+ :1")` is not
+  valid syntax (`[1500] The ":1" attribute cannot be found`); contains
+  matching uses the `@` wildcard around the bound value
+  (`query("name = :1"; "@"+$value+"@")`). EntitySelection `.add()` dedupes
+  existing references, and `.get(id)` returns Null when missing — guard
+  before `.add()` or property access.
+* **Primary keys need explicit catalog indexes.** Declaring only
+  `<primary_key>` let saves fail once a data file existed (`dbmg [1500]
+  Impossible to check non-indexed field ... for uniqueness`); add
+  `<index kind="regular" unique_keys="true" type="7">` on every PK (and
+  `type="3"` on FK columns).
+* **ORDA save status.** `$st.statusText` is Null when `save()` succeeds;
+  concatenating it raises `[15] This operation is not compatible with the
+  two arguments`. Read `statusText` only when `$st.success` is false.
+* **Form events need declaring.** A form method receives an event only when
+  the form's `events` array lists it, and JSON names differ from runtime
+  constants (`onDataChange` → `On Data Change`, `onClick` → `On Clicked`,
+  `onActivate` → `On Activate`, `onSelectionChange` → `On Selection
+  Change`, `onDoubleClick` → `On Double Clicked`). `On Data Change` fires
+  for UI-validated edits, not code assignments; checkboxes need their own
+  click handler to refresh dependent UI immediately.
+* **Static text and dynamic titles.** Static text has no data source,
+  events or method (`dataSource` on it is silently ignored). Change its
+  display with `OBJECT SET TITLE(*; "name"; $text)` (static text, buttons,
+  listbox headers); use a non-enterable input bound to `Form.x` for dynamic
+  values that code assigns on every refresh. `SET WINDOW TITLE($title {;
+  $window})` takes the title first; omitting the window targets the
+  frontmost window of the current process.
+* **Object-based drop-downs.** `Form.drop = {values, index, currentValue}`:
+  read the selection from `values[index]`, not `currentValue`, which is
+  display/placeholder text and can stay stale; initialize `index` from the
+  stored value. If a test builds `New object("index"; 2)`, the property is
+  Real, so accept integer/longint/real in index readers.
+* **Modal dialogs and state.** Non-blocking windows use `Open form window` +
+  `DIALOG(...; *)`; blocking child dialogs each need their own `Open form
+  window` + `SET WINDOW RECT`, and their own object/form methods call
+  `ACCEPT`/`CANCEL`. `DIALOG(form; $data)` binds the same object as `Form`
+  through and after the dialog, so prefill a fresh copy of existing
+  criteria and write normalized values back before `ACCEPT`.
+* **Files and `tool4d` tests.** `File.create()` returns false when the file
+  already exists but `setText()` still overwrites it; `ZIP Create archive`
+  overwrites an existing archive. `--create-data` creates only a missing
+  data file, so stale seed data can hide seeding/order fixes — use a fresh
+  data path per run. `tool4d` exit codes are not a reliable gate; have the
+  test method write a JSON report (e.g. via `/PACKAGE`, the project root)
+  and assert on its contents.
+* **Minimal OOXML XLSX output.** Inline-string cells need explicit cell
+  references (`r="A1"`, `r="AA2"` using base-26 column letters) and
+  `xml:space="preserve"` on `<t>` to keep leading/trailing whitespace.
+  Strip characters illegal in XML 1.0 (C0 controls except TAB/LF/CR,
+  `0xFFFE`/`0xFFFF`) before escaping; parse every generated XML part with
+  `zipfile` + ElementTree or `xmllint`, not just archive entry existence.
+
 ## 5. RUN: build and validate from the same source revision
 
 Pin selected toolchains/dependencies; commit lockfiles where applicable. Review
