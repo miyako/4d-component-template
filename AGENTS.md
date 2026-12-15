@@ -422,6 +422,30 @@ interpreted 4D project, not only a component.
   suppressed and the process can wait forever. Bisect with a list form first,
   and run form-schema, object-method wiring and layout-overlap checks before
   spending a GUI capture run.
+* `text` objects silently ignore `dataSource` (no error, no displayed value)
+  while still accepting the property. Bind every dynamic label, summary, count
+  and calendar cell to a non-enterable borderless `input`
+  (`"enterable": false`, `"focusable": false`, `"hideFocusRing": true`,
+  `"borderStyle": "none"`, `"dataSourceTypeHint": "text"`, and
+  `"multiline": "yes"`/`"wordwrap": "normal"` where line breaks matter). Form
+  audits and headless tests pass with blank labels; only GUI capture or a real
+  window shows the bug. Set `"colorScheme": "light"` explicitly so generated
+  forms do not mix light and dark palettes.
+* A window with `windowSizingX/Y: "variable"` does not move or grow its objects
+  by itself; each object needs `sizingX`/`sizingY` anchors (`"fixed"`,
+  `"move"`, `"grow"`), otherwise resizing leaves everything at its original
+  position and size. A robust default is fixed-size windows, with vertical-only
+  resizing on list forms (`windowSizingY: "variable"`, list box
+  `sizingY: "grow"`, footer buttons `sizingY: "move"`), and compute
+  `windowMinWidth/MaxWidth/MinHeight/MaxHeight` from content bounds. Verify
+  resizing in the GUI, not just the generated JSON.
+* Formatting quirks verified at runtime: `String(date; "ISO date")` includes
+  `T00:00:00` — use `String($d; "yyyy/MM/dd")` for date-only text; ORDA time
+  attributes can read back as numeric seconds (`Value type = Is real/longint`,
+  not `Is time`), so time formatters must accept both; and numeric pictures or
+  form `numberFormat` with too few digit groups render `<<<<<` at millions
+  (e.g. `#,##0.##`), so use enough groups (`###,###,###,##0.##`) for both
+  form fields and helper pictures.
 
 ## 5. RUN: build and validate from the same source revision
 
