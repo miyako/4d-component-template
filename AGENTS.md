@@ -372,6 +372,57 @@ generic build/host runner merely to accommodate random output.
 Keep tokens in IDE-generated code; plain command names in this scaffold are
 intentional and accepted by the compiler.
 
+### 4D project data, forms and headless test pitfalls
+
+Observed while porting a FileMaker sample app to a 4D 21 R5 project
+(`miyako/FMP_HomeInprovement`) and testing it with `tool4d`; these apply to any
+interpreted 4D project, not only a component.
+
+* `--startup-method X` does **not** replace `On Startup`: both run
+  **concurrently in the same tool4d process**. A guard that seeds only when
+  `ds.Table.getCount()=0` can still race when the seeder collects everything
+  and saves at the end, because both calls see an empty datastore. Serialize
+  check-and-seed with a local semaphore (`Semaphore` / `CLEAR SEMAPHORE`) and
+  re-check after acquiring it. Local semaphores are shared within one process
+  but **not** between separate tool4d applications (verified with two
+  concurrent processes).
+* An assignment to an ORDA entity attribute missing from the catalog aborts the
+  method silently at runtime (no dialog under `--startup-method`), while reading
+  it returns `Null`. Keep generated form `dataSource` and object-method
+  bindings aligned with the catalog and audit them before runtime tests; one
+  drifted attribute in an `On Load` prep leaves its list box empty with no
+  error. When forms/methods are generated, edit the generator and regenerate
+  rather than hand-editing artifacts; re-check generated detail layouts for
+  overlaps after adding multiline fields.
+* `dataClass.min()/.max()/.count()` do not exist at runtime (LSP warning 550.2
+  can be real): use `ds.X.all().min(...)/.max(...)` and `ds.X.getCount()`.
+* `entitySelection.query("rel = :1"; $entity)` silently returns an empty/Null
+  selection; compare the key instead: `"rel.ID = :1"; $entity.ID`.
+* Changing the catalog invalidates an existing `.4DD` file; the next open
+  removes indexes and saves fail with "Impossible to check non-indexed field
+  ID ... for uniqueness". Recreate the data file after catalog changes.
+* For demo data shifted to "now", anchor the shift to the first day of the
+  current month minus the anchor month, not `Current date - anchor`: the latter
+  places most anchor-month events in the previous month or the first few days
+  of today, so a month-based calendar/list looks nearly empty.
+* `LOG EVENT(Into system standard outputs; ...)` writes **without** a trailing
+  newline, so consecutive markers concatenate on one line; grep for substrings,
+  not whole lines. Gate headless tests on an explicit printed PASS marker, not
+  the process exit code: `ALERT` calls in headless tests log
+  `[Call of Forbidden Method] ALERT...` yet the method continues and `tool4d`
+  exits 0.
+* Display-only collection/entity-selection list boxes: set `"enterable": false`
+  on every column; otherwise a double-click starts cell editing and discards
+  the edit instead of firing `On Double Clicked`. Programmatic
+  `LISTBOX SELECT ROW` does not update `currentItemSource` or fire the object
+  method's `On Selection Change`, so keep object methods to one line delegating
+  to a project method that can be tested with a synthetic row object.
+* A detail form with a broken `On Load` prep aborts silently under a GUI
+  capture script driven by `--startup-method`: the runtime error dialog is
+  suppressed and the process can wait forever. Bisect with a list form first,
+  and run form-schema, object-method wiring and layout-overlap checks before
+  spending a GUI capture run.
+
 ## 5. RUN: build and validate from the same source revision
 
 Pin selected toolchains/dependencies; commit lockfiles where applicable. Review
