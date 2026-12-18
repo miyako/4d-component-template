@@ -62,9 +62,14 @@ jobs:
       artifact_id: ${{ steps.unsigned.outputs.artifact-id }}
       artifact_digest: ${{ steps.unsigned.outputs.artifact-digest }}
     steps:
+      # Windows runners default to core.autocrlf=true, which checks out CRLF
+      # and changes the CLI source provenance digest against the native build.
+      - name: Disable autocrlf
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.preflight.outputs.source_sha }}
+          submodules: recursive
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -119,9 +124,14 @@ jobs:
       GITHUB_REPOSITORY_OWNER_ID: ${{ github.repository_owner_id }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
+      # Keep the verification checkout byte-identical to the native build
+      # checkout: autocrlf and submodules change the provenance digest.
+      - name: Disable autocrlf
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.preflight.outputs.source_sha }}
+          submodules: recursive
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -153,6 +163,13 @@ jobs:
 
   compile:
     needs: [preflight, native, windows_verify]
+    # A skipped windows_sign (unsigned policy) propagates its skip through the
+    # dependency chain; require explicit need success so compilation still runs.
+    if: >-
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.native.result == 'success' &&
+      needs.windows_verify.result == 'success'
     runs-on: macos-26
     env:
       FOURD_ENABLED: ${{ vars.FOURD_ENABLED }}
@@ -228,6 +245,12 @@ jobs:
 
   publish:
     needs: [preflight, compile]
+    # Explicit need success: the same skip propagation must not skip publication
+    # after successful compilation in the unsigned signing policy.
+    if: >-
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.compile.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
