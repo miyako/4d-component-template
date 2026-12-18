@@ -89,9 +89,10 @@ def release_policies(root=ROOT):
             or not {"schema", "apple_notarized_versions"} <= set(policy)
             or set(policy) - allowed
             or type(policy["schema"]) is not int or policy["schema"] != 1
-            or not isinstance(policy["apple_notarized_versions"], list)
-            or not isinstance(policy.get("windows_authenticode_versions", []), list)):
+            or not isinstance(policy["apple_notarized_versions"], list)):
         raise SigningError("invalid release-policy.json schema")
+    if not isinstance(policy.get("windows_authenticode_versions", []), list):
+        raise SigningError("invalid windows_authenticode_versions")
     result = []
     for key in ("apple_notarized_versions", "windows_authenticode_versions"):
         versions = policy.get(key, [])

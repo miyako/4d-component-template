@@ -645,8 +645,9 @@ python3 scripts/workflow_contract.py --root . --repository OWNER/REPOSITORY
 The first command is offline structural validation; the second explicitly
 opts into read-only GitHub metadata checks using `gh`. It validates the local
 component identity/workflow semantics, checkout GitHub origin and exact canonical identity,
-exactly three active registered workflow names/paths, default-branch workflow
-blob hashes matching the validated local files, and the six repository
+exactly four active registered workflow names/paths (the three release
+workflows plus the non-release `windows-signing.yml` canary), default-branch
+workflow blob hashes matching the validated local files, and the six repository
 secret names/timestamps. Missing/renamed/disabled/extra/stale workflows or missing
 names return failed JSON and exit 2. Unavailable permissions/network/tooling
 fail explicitly. Neither mode reads secret values, dispatches, installs
@@ -676,8 +677,19 @@ publication authorization.
 #### Enforced generated contract and bounded configuration
 
 The checked-in `ci.yml` (**CI**), `bump-version.yml` (**Bump version**) and
-`build.yml` (**Build**) are the three canonical workflows inherited by
-destination repositories. There is no additional workflow generator.
+`build.yml` (**Build**) are the three canonical release workflows inherited by
+destination repositories. There is no additional workflow generator. A fourth
+checked-in file, `windows-signing.yml` (**Windows signing canary**), is
+inherited verbatim and is not a release entry point: it is the manual
+`workflow_dispatch`-only probe the central signing service's enrollment
+automation requires, it grants no default permission, pins the central signer
+at `@64b109de…`, and is inert in a template-derived repository until its four
+identity guards and CLI executable name are replaced with the destination's own
+values. `scripts/workflow_contract.py` pins that canary structurally
+(trigger, permissions, concurrency, job chain, guard shape, pinned actions,
+`merge-multiple: true` and the exact `evidence.json` / `original/` / `signed/`
+layout) so a derived repository cannot weaken it while making it work. Do not
+add a fifth workflow; validation requires exactly these four files.
 Before initialization or local workflow tests:
 
 ```sh
@@ -734,6 +746,7 @@ implemented here; unknown configuration is rejected rather than silently skipped
 | Inspect configuration/tools | `scripts/doctor.py`; `scripts/workflow_contract.py` |
 | Local unsigned acceptance | `scripts/accept_local.py` |
 | Nonpublishing hosted inspection | Actions **CI**, with hosted 4D opt-in |
+| Windows signing enrollment probe | Actions **Windows signing canary** (`windows-signing.yml`), `main` only, after replacing its inherited guards; never a release |
 | Required workflow credential-name setup | User-owned setup guide/helper below plus name-only readiness check; never agent-executed |
 | Source-only version update | Actions **Bump version**, explicitly selected branch, patch/minor/major |
 | Authorized publication | Actions **Build**, main, no inputs |
@@ -757,6 +770,26 @@ Manager installation.
 Check that a pull request is still open before pushing follow-up commits to
 its branch: commits pushed after it merged do not reach the default branch and
 need a new pull request.
+
+Two Windows-signing failure modes cost real days and are enforced here:
+
+* GitHub skips a job whose `needs` includes a skipped job unless its `if:` uses
+  a status function. `windows_sign` is conditional, so `windows_verify`,
+  `compile` and `publish` must gate with `always() && needs.X.result == 'success'`
+  (and the explicit `true`/`success` | `false`/`skipped` pairing for the signed
+  and unsigned branches). Verify the whole downstream chain, not just the next
+  job.
+* `actions/download-artifact@v4` with `path:` and no `name:` nests the payload
+  under `<path>/<artifact-name>/`. Verifying `path: build/central-signed` at the
+  path root therefore checked non-existent files. The release workflow and the
+  canary flatten deliberately with `merge-multiple: true`; never loosen the
+  central-artifact verifier instead, which still requires exactly
+  `evidence.json`, `original/<cli>.exe` and `signed/<cli>.exe` and rejects extra
+  entries and symlinks.
+
+Re-publishing an already published version requires deleting that release and
+tag first: `release_assets.py publish` uses `gh release create --verify-tag`,
+so the tag must not exist at that point. Do not force-push a tag.
 
 Advance on workflow/agent completion notifications. Read the identified run
 once when relevant completion arrives; inspect the failed phase's preserved
@@ -981,7 +1014,13 @@ enforces repository/workflow/event authorization before Azure login; no
 per-repository Azure secrets or direct caller OIDC are permitted. The template
 is currently not centrally authorized (the central policy authorizes Shadow
 only), so keep `windows_authenticode_versions` empty until the central policy
-and federation explicitly enroll this repository. Central output IDs/digests
+and federation explicitly enroll this repository. Enrollment requires a
+destination-owned `.github/workflows/windows-signing.yml` canary plus this
+repository's release caller pinned at that commit on `main`, with
+`template.json.initialized` and a matching `cli`; a derived repository must
+first replace the canary's inherited identity guards and executable name, then
+prove the canary successfully signs and verifies before enabling the policy
+list. Central output IDs/digests
 are rechecked against GitHub artifact metadata (digest, repository, run,
 revision and expiry); central evidence, original/signed PE hashes,
 publisher/profile/timestamp roots, Windows Authenticode validation and signed
