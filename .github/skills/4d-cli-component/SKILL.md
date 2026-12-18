@@ -89,9 +89,12 @@ or packaging; do not turn an SDK requirement into a component resource.
    delegates the bundled Windows `.exe` to the central workflow pinned at
    `miyako/4d-windows-signing/.github/workflows/sign-windows.yml@64b109de5473650452815bffe045dc2006abfaf4`.
    It uses no per-repository Azure secrets; central authorization must enroll
-   the repository first. This template is not enrolled (central policy
-   currently authorizes Shadow only); it does not sign `.4DX` plug-ins or
-   `.4DZ` archives.
+   the repository first. The service keys its OIDC federation on the caller's
+   `workflow_ref`, so a derived repository must also commit the inherited
+   `.github/workflows/windows-signing.yml` canary, replacing its identity guards
+   and CLI executable name with its own, and prove that canary before enabling
+   the policy list. This template is not enrolled (central policy currently
+   authorizes Shadow only); it does not sign `.4DX` plug-ins or `.4DZ` archives.
    Keep CI nonpublishing plus two manual release-facing actions: **Bump version**
    in `bump-version.yml` and **Build** in `build.yml`. Bump version accepts
    patch/minor/major (default patch). `release_source.py bump` validates immutable

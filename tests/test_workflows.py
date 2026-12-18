@@ -208,6 +208,7 @@ class WorkflowTests(unittest.TestCase):
                 name="windows-unsigned"),
             lambda d: d["jobs"]["windows_verify"]["steps"][3]["with"].update(
                 path="build/unverified"),
+            lambda d: d["jobs"]["windows_verify"]["steps"][4]["with"].pop("merge-multiple"),
             lambda d: d["jobs"]["windows_sign"].update(
                 permissions={"contents": "read"}),
             lambda d: d["jobs"]["preflight"]["outputs"].update(windows_signing="false"),
@@ -219,6 +220,42 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     workflow_contract.validate(self.root)
                 (self.root / ".github/workflows/build.yml").write_text(original)
+
+
+    def test_signing_canary_is_pinned_to_the_central_workflow(self):
+        cases = (
+            ("name", lambda d: d.update(name="Ad-hoc signing")),
+            ("workflow_dispatch", lambda d: d.update(on={"push": None})),
+            ("permissions", lambda d: d.update(permissions={"contents": "write"})),
+            ("main", lambda d: d["jobs"]["verify"].pop("if")),
+            ("main", lambda d: d["jobs"]["sign"].update({"if": "github.repository == 'a/b'"})),
+            ("immutable", lambda d: d["jobs"]["sign"].update(
+                uses="miyako/4d-windows-signing/.github/workflows/sign-windows.yml@main")),
+            ("id-token", lambda d: d["jobs"]["sign"].update(
+                permissions={"contents": "read", "actions": "read"})),
+            ("provenance", lambda d: d["jobs"]["sign"]["with"].update(
+                **{"unsigned-artifact-digest": "sha256:unverified"})),
+            ("raw", lambda d: d["jobs"]["build"]["steps"][3]["with"].update(name="windows-unsigned")),
+            ("build_cli.py", lambda d: d["jobs"]["build"]["steps"][2].update(
+                run="python scripts/build_cli.py --target macos-arm64")),
+            ("flatten", lambda d: d["jobs"]["verify"]["steps"][1]["with"].pop("merge-multiple")),
+            ("artifact", lambda d: d["jobs"]["verify"]["steps"][1]["with"].update(
+                path="build/signed")),
+            ("layout", lambda d: d["jobs"]["verify"]["steps"][2].update(run="echo verified")),
+            ("credential", lambda d: d["jobs"]["sign"].update(secrets="inherit")),
+        )
+        path = self.root / ".github/workflows/windows-signing.yml"
+        original = path.read_text(encoding="utf-8")
+        for label, action in cases:
+            with self.subTest(case=label):
+                self.mutate("windows-signing", action)
+                with self.assertRaises(ValueError):
+                    workflow_contract.validate(self.root)
+                path.write_text(original, encoding="utf-8")
+        self.assertEqual(workflow_contract.validate(self.root)["status"], "passed")
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "exactly"):
+            workflow_contract.validate(self.root)
 
 
 if __name__ == "__main__":

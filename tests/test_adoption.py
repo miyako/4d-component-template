@@ -107,7 +107,8 @@ class AdoptionTests(unittest.TestCase):
         return [
             {"nameWithOwner": "owner/AdoptionTest"},
             [{"name": name, "path": ".github/workflows/" + file + ".yml", "state": "active"}
-             for file, name in (("build", "Build"), ("bump-version", "Bump version"), ("ci", "CI"))],
+             for file, name in (("build", "Build"), ("bump-version", "Bump version"), ("ci", "CI"),
+                                ("windows-signing", "Windows signing canary"))],
             [{"name": name, "updatedAt": "2026-12-07T00:00:00Z"}
              for name in sorted(workflow_contract.REQUIRED_SECRETS)],
             [{"path": path.relative_to(self.root).as_posix(), "type": "file",

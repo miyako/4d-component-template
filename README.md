@@ -100,7 +100,8 @@ python3 scripts/workflow_contract.py --root . --repository OWNER/REPOSITORY
 ```
 
 This opt-in read-only check validates local semantics/checkout origin, the canonical
-GitHub repository, exactly three active registered workflows, default-branch
+GitHub repository, exactly four active registered workflows (the three release
+workflows plus the non-release Windows signing canary), default-branch
 workflow blob hashes matching local files and the six secret names/timestamps.
 Missing/renamed/disabled/extra/stale workflows or missing
 secret names produce failed JSON and exit 2; access errors fail explicitly.
@@ -489,9 +490,20 @@ It requires `execution:"passed"` in each verified native manifest, reassembles
 resources, source-tests, compiles, packs and compiled-host-tests before saving
 stable evidence. Cross-only manifests are not hosted native evidence.
 
-There are three workflows: nonpublishing **CI** (`ci.yml`) and two manual
-release-facing actions, **Bump version** (`bump-version.yml`) and **Build**
-(`build.yml`). They deliberately separate source version changes from publication.
+There are three release workflows: nonpublishing **CI** (`ci.yml`) and two
+manual release-facing actions, **Bump version** (`bump-version.yml`) and
+**Build** (`build.yml`). They deliberately separate source version changes from
+publication. A fourth, `windows-signing.yml` (**Windows signing canary**), is a
+manual, non-release probe required by the central signing service for
+enrollment; it never publishes and is inert until its guards match the
+destination repository. Do not add a fifth workflow; the contract validator
+rejects any other file.
+
+Open **Actions → Windows signing canary → Run workflow** on `main` only after
+replacing its four identity guards (`github.repository`, `github.repository_id`,
+`github.repository_owner_id`, `github.ref`) and the CLI executable name with the
+destination's own values. Until then every canary job is skipped by design, so
+a template-derived repository cannot silently exercise the central signer.
 
 Open **Actions → Bump version → Run workflow**, explicitly select the branch
 to receive the commit, and choose **mode**: **patch** (default), **minor** or
@@ -607,9 +619,25 @@ for the bundled Windows CLI through the centrally controlled reusable workflow
 inside the component; this template does not ship a `.4DX` plug-in. The
 `release-policy.json` `windows_authenticode_versions` list defaults to empty
 (unsigned); opting in requires central repository/workflow authorization first.
+Enrollment in `miyako/4d-windows-signing` is a prerequisite: the service's
+enrollment automation expects the destination's `.github/workflows/windows-signing.yml`
+canary, this repository's release caller pinned at the commit above, and
+`template.json` marked initialized with a matching `cli`. A component that is
+not enrolled must leave the policy list empty; Build then keeps the tested
+unsigned `.exe` and skips `windows_sign` entirely.
 The shared central policy currently authorizes Shadow only, so this template is
 not enrolled and must remain unsigned until explicitly added to that policy.
 No per-repository Azure credentials are used.
+
+The Windows path stages only `build/windows-x64/<cli>.exe` from the tested
+unsigned artifact and exposes its run-scoped `artifact-id`/`artifact-digest`.
+`download-artifact` with `path:` and no `name:` nests the payload under
+`<path>/<artifact-name>/`, so the central output is flattened explicitly with
+`merge-multiple: true`; the verifier requires exactly `evidence.json`,
+`original/<cli>.exe` and `signed/<cli>.exe`, and rejects extra entries and
+symlinks. Re-publishing an already published version requires deleting that
+release and tag first, because `release_assets.py publish` uses
+`gh release create --verify-tag`.
 
 The release stage source-tests, compiles, packages and tests the unsigned
 component before signing, then unpacks the **final ZIP** and requires actual

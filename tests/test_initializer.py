@@ -49,7 +49,7 @@ class InitializerTests(unittest.TestCase):
                 from workflow_contract import validate as validate_workflows
                 self.assertEqual(validate_workflows(destination)["status"], "passed")
                 for path in (".github/workflows/ci.yml", ".github/workflows/bump-version.yml",
-                             ".github/workflows/build.yml",
+                             ".github/workflows/build.yml", ".github/workflows/windows-signing.yml",
                              "workflow-contract.json", "scripts/workflow_contract.py"):
                     self.assertEqual((destination / path).read_bytes(), (self.root / path).read_bytes())
                 self.assertTrue(config["initialized"])

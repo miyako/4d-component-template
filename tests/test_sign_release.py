@@ -215,12 +215,14 @@ class SigningTests(unittest.TestCase):
             signing.policy_command(self.root, {"GITHUB_OUTPUT": str(output)})
         self.assertEqual(text.getvalue().strip(), "windows-authenticode")
         self.assertEqual(output.read_text(), "apple_signing=false\nwindows_signing=true\n")
-        for versions in ("*", ["*", "0.1.0"], ["v0.1.0"], ["0.1.0", "0.1.0"], [None]):
+        for versions in ("*", ["*", "0.1.0"], ["v0.1.0"], ["0.1.0", "0.1.0"], [None], ["0.*"],
+                         "0.1.0", {"version": "0.1.0"}):
             self.policy.write_text(json.dumps({
                 "schema": 1, "apple_notarized_versions": [],
                 "windows_authenticode_versions": versions,
             }))
-            with self.subTest(versions=versions), self.assertRaises(ValueError):
+            with self.subTest(versions=versions), self.assertRaisesRegex(
+                    ValueError, "windows_authenticode_versions"):
                 signing.release_policies(self.root)
 
     def test_malformed_policy_fails(self):
