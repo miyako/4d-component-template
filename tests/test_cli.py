@@ -94,7 +94,7 @@ class ContractTests:
             environment.pop("CARGO_BUILD_TARGET", None)
             environment["CARGO_TARGET_DIR"] = str(root / "target")
             built_executable = root / "target" / "release" / executable_name
-            commands = [["cargo", "build", "--release", "--offline", "--locked"]]
+            commands = [["cargo", "build", "--release", "--locked"]]
         else:
             build = root / "build"
             built_executable = build / executable_name
@@ -106,8 +106,9 @@ class ContractTests:
                 ["cmake", "--build", str(build), "--config", "Release"],
             ]
         for command in commands:
+            # A cold release build can take several minutes on hosted runners.
             result = subprocess.run(
-                command, cwd=source, env=environment, capture_output=True, timeout=180
+                command, cwd=source, env=environment, capture_output=True, timeout=900
             )
             if result.returncode:
                 raise RuntimeError(
