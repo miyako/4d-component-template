@@ -804,7 +804,11 @@ reports rather than re-running successful phases speculatively. If no
 notification mechanism is available, make one bounded status check and return
 the pending run/phase instead of installing polling automation or repeatedly
 sleeping/reading. Keep existing finite subprocess/notary waits and diagnostic
-retention. A timeout is a stopped/failed check, not success. Retries, redispatch,
+retention. A timeout is a stopped/failed check, not success. A read-only remote
+fetch used for an ancestry check is retried a bounded number of times inside its
+own stage, because a transient network error otherwise discards a release whose
+signing, notarization and host acceptance have already passed; the last failure
+still fails the run and no acceptance gate is retried. Stage retries, redispatch,
 credential changes and publication require their own authorization; never
 force/delete a tag or overwrite a release to recover.
 

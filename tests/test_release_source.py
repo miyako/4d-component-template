@@ -383,6 +383,23 @@ class ReleaseSourceTests(unittest.TestCase):
         self.assertEqual(self.git("tag", "--list"), "")
         self.available.assert_not_called()
 
+    def test_branch_fetch_is_retried_and_exhaustion_propagates(self):
+        arguments = ["fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]
+        transient = [subprocess.CalledProcessError(128, ["git"]), ""]
+        with patch.object(release_source, "git", side_effect=transient) as git, \
+                patch.object(release_source.time, "sleep") as sleep:
+            remote = release_source.fetch_branch(self.root, "refs/heads/main")
+        self.assertEqual(remote, "refs/remotes/origin/main")
+        self.assertEqual(git.call_count, 2)
+        self.assertEqual(git.call_args_list[0].args[1:], tuple(arguments))
+        sleep.assert_called_once()
+        exhausted = [subprocess.CalledProcessError(128, ["git"])] * release_source.FETCH_ATTEMPTS
+        with patch.object(release_source, "git", side_effect=exhausted) as git, \
+                patch.object(release_source.time, "sleep"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                release_source.fetch_branch(self.root, "refs/heads/main")
+        self.assertEqual(git.call_count, release_source.FETCH_ATTEMPTS)
+
 
 if __name__ == "__main__":
     unittest.main()
