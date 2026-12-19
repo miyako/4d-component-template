@@ -22,6 +22,18 @@ class PlaybookTests(unittest.TestCase):
             self.assertIn(trigger.lower(), frontmatter.lower())
         self.assertIn("AGENTS.md", text)
 
+    def test_adapter_bounds_the_exit_status_observation_it_documents(self):
+        adapters = sorted((ROOT / "component").glob("*/Project/Sources/Classes/_Process.4dm"))
+        self.assertTrue(adapters, "the component adapter must exist")
+        for adapter in adapters:
+            text = adapter.read_text(encoding="utf-8")
+            with self.subTest(adapter=adapter.relative_to(ROOT)):
+                self.assertRegex(text, r"While \(\(\$worker\.exitCode=Null\) & \(\$paused<[0-9]+\)\)")
+                self.assertIn("DELAY PROCESS(Current process;", text)
+                self.assertIn("process_terminated", text)
+        playbook = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("re-reads `exitCode` for a bounded two seconds", playbook)
+
     def test_local_documentation_links_resolve_inside_repository(self):
         for source in (ROOT / "AGENTS.md", ROOT / "README.md",
                        ROOT / ".github/copilot-instructions.md", SKILL):
