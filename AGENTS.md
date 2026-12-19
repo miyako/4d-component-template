@@ -1040,7 +1040,11 @@ first replace the canary's inherited identity guards and executable name, then
 prove the canary successfully signs and verifies before enabling the policy
 list. Central output IDs/digests
 are rechecked against GitHub artifact metadata (digest, repository, run,
-revision and expiry); central evidence, original/signed PE hashes,
+revision, expiry and name); a dispatch that signs more than one executable
+marks each signing with one lowercase slug, which the central output appends
+(`windows-signed-<run>-<attempt>-arm64`) and the caller's staged upload places
+before the run suffix (`windows-unsigned-arm64-<run>-<attempt>`); central
+evidence, original/signed PE hashes,
 publisher/profile/timestamp roots, Windows Authenticode validation and signed
 CLI vectors are bound into the accepted native manifest. That signed executable
 then passes the existing component compile/package/compiled-host gates;

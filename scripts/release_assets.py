@@ -90,14 +90,26 @@ def verify_windows_signing(manifest, config, repository, revision):
         artifact = signing[kind + "_artifact_metadata"]
         expected = {
             "id": signing[kind + "_artifact_id"],
-            "name": "windows-" + kind + "-" + str(source["run_id"]) + "-" + str(source["run_attempt"]),
             "digest": signing[kind + "_artifact_digest"],
             "run_id": str(source["run_id"]),
             "repository_id": str(source["repository_id"]),
             "head_sha": revision,
         }
+        # A caller that signs more than one executable in one dispatch marks each
+        # artifact with a single slug: the central output keeps it at the end of
+        # windows-signed-<run>-<attempt>, the caller's own staged upload carries
+        # it after the word unsigned, as in windows-unsigned-arm64-<run>-<attempt>.
+        slug = r"[a-z0-9](?:[a-z0-9-]{0,14}[a-z0-9])?"
+        stem = str(source["run_id"]) + "-" + str(source["run_attempt"])
+        pattern = re.escape("windows-" + kind + "-")
+        if kind == "unsigned":
+            pattern += "(?:" + slug + "-)?"
+        pattern += re.escape(stem)
+        if kind == "signed":
+            pattern += "(?:-" + slug + ")?"
         if (not isinstance(artifact, dict)
                 or any(str(artifact.get(key)) != value for key, value in expected.items())
+                or not re.fullmatch(pattern, str(artifact.get("name", "")))
                 or type(artifact.get("size_in_bytes")) is not int
                 or artifact["size_in_bytes"] <= 0):
             raise ValueError("Windows signing artifact metadata does not match central run outputs")
