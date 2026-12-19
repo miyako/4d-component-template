@@ -738,6 +738,13 @@ build integration, license notices, native runtime inspection and same-revision
 digest-bound evidence before it can become a supported adapter. No generic
 third-party builder, arbitrary command hook or alternate platform profile is
 implemented here; unknown configuration is rejected rather than silently skipped.
+If an adapter bundles a third-party binary pinned by digest, that digest
+identifies the **unsigned** artifact: codesigning appends a signature to the
+binary itself, so a post-signing validation must keep requiring the same
+regular, executable file without re-comparing it with the upstream digest. A
+mismatch there is the signature, not a packaging defect — verify the pin before
+signing and let the signing proof bind the final bytes. A release pipeline once
+failed its signing stage on exactly this, after every unsigned gate had passed.
 
 #### Release entry points, handoff and bounded waiting
 
