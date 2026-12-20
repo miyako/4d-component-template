@@ -22,7 +22,7 @@ import build_cli
 import ci_config
 import package_component
 from compile_component import input_digest, output_digest
-from build_provenance import record, source_digest
+from build_provenance import record, source_digest, verify
 
 
 def synthetic_universal():
@@ -63,6 +63,51 @@ class SourceDigestTests(unittest.TestCase):
         for name in ["template.json", "package.json", "cli/Z.txt", "cli/a.txt"]:
             digest.update(name.encode("utf-8") + b"\0" + (root / name).read_bytes() + b"\0")
         self.assertEqual(source_digest(root), digest.hexdigest())
+
+
+class BundledRuntimeProvenanceTests(unittest.TestCase):
+    """A manifest that names a bundled library must verify that library everywhere."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix=".runtime-test-")
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name).resolve()
+        (self.root / "cli").mkdir()
+        (self.root / "template.json").write_text("{}\n")
+        (self.root / "package.json").write_text("{}\n")
+        self.directory = self.root / "build" / "windows-x64"
+        self.directory.mkdir(parents=True)
+        self.binary = self.directory / "app-cli.exe"
+        self.binary.write_bytes(b"MZ")
+        self.library = self.directory / "runtime.dll"
+        self.library.write_bytes(b"runtime")
+        patcher = patch("build_provenance.commit", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_bundled_runtime_is_recorded_and_verified(self):
+        status = record(self.root, "windows-x64", self.binary, True, "test", self.library)
+        self.assertEqual(status["runtime"]["name"], "runtime.dll")
+        verified = verify(self.root, "windows-x64", self.binary)
+        self.assertEqual(verified["runtime"]["sha256"], status["runtime"]["sha256"])
+
+    def test_stale_bundled_runtime_is_rejected(self):
+        record(self.root, "windows-x64", self.binary, True, "test", self.library)
+        self.library.write_bytes(b"replaced library")
+        with self.assertRaisesRegex(ValueError, "runtime library"):
+            verify(self.root, "windows-x64", self.binary)
+
+    def test_missing_bundled_runtime_is_rejected(self):
+        record(self.root, "windows-x64", self.binary, True, "test", self.library)
+        self.library.unlink()
+        with self.assertRaisesRegex(ValueError, "runtime library"):
+            verify(self.root, "windows-x64", self.binary)
+
+    def test_runtime_binding_outside_the_executable_directory_is_rejected(self):
+        elsewhere = self.root / "elsewhere.dll"
+        elsewhere.write_bytes(b"x")
+        with self.assertRaisesRegex(ValueError, "beside"):
+            record(self.root, "windows-x64", self.binary, True, "test", elsewhere)
 
 
 class DeliveryTests(unittest.TestCase):

@@ -501,9 +501,17 @@ rejects any other file.
 
 Open **Actions → Windows signing canary → Run workflow** on `main` only after
 replacing its four identity guards (`github.repository`, `github.repository_id`,
-`github.repository_owner_id`, `github.ref`) and the CLI executable name with the
-destination's own values. Until then every canary job is skipped by design, so
-a template-derived repository cannot silently exercise the central signer.
+`github.repository_owner_id`, `github.ref`), its concurrency group and the CLI
+executable name with the destination's own values, **and** after
+[miyako/4d-windows-signing](https://github.com/miyako/4d-windows-signing) adds
+the destination to `policy/signing-policy.json` (the canary and the release
+caller, both at the pinned service revision, plus the CLI file name). The
+evidence check reads the repository identity from the workflow environment, so
+no identity literal inside the verification script needs editing. Until the
+guards are replaced every canary job is skipped by design, so a template-derived
+repository cannot silently exercise the central signer; until the allowlist
+entry exists the central preflight stops with
+`Repository is not explicitly allowlisted`.
 
 Open **Actions → Bump version → Run workflow**, explicitly select the branch
 to receive the commit, and choose **mode**: **patch** (default), **minor** or

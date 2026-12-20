@@ -691,8 +691,10 @@ inherited verbatim and is not a release entry point: it is the manual
 `workflow_dispatch`-only probe the central signing service's enrollment
 automation requires, it grants no default permission, pins the central signer
 at `@64b109de…`, and is inert in a template-derived repository until its four
-identity guards and CLI executable name are replaced with the destination's own
-values. `scripts/workflow_contract.py` pins that canary structurally
+identity guards, concurrency group and CLI executable name are replaced with the
+destination's own values. The frozen identity in its evidence check comes from
+`github.repository` / `github.repository_id` in the workflow environment, so the
+verification script itself needs no destination edit. `scripts/workflow_contract.py` pins that canary structurally
 (trigger, permissions, concurrency, job chain, guard shape, pinned actions,
 `merge-multiple: true` and the exact `evidence.json` / `original/` / `signed/`
 layout) so a derived repository cannot weaken it while making it work. Do not
@@ -1036,12 +1038,15 @@ and federation explicitly enroll this repository. Enrollment requires a
 destination-owned `.github/workflows/windows-signing.yml` canary plus this
 repository's release caller pinned at that commit on `main`, with
 `template.json.initialized` and a matching `cli`; a derived repository must
-first replace the canary's inherited identity guards and executable name, then
-prove the canary successfully signs and verifies before enabling the policy
-list. A caller may pin a later central revision than the one enrolled here when
-it passes inputs that revision adds (for example `artifact-suffix`); advance the
-pin everywhere in the destination at once, because the same revision is also
-asserted by `scripts/windows_signing.py` and the workflow contract.
+first replace the canary's inherited identity guards, concurrency group and
+executable name, add its own `policy/signing-policy.json` entry in the central
+signing service, then prove the canary successfully signs and verifies before
+enabling the policy list. A canary that stops with "Repository is not explicitly
+allowlisted" is missing that entry, not misconfigured locally. A caller may pin a
+later central revision than the one enrolled here when it passes inputs that
+revision adds (for example `artifact-suffix`); advance the pin everywhere in the
+destination at once, because the same revision is also asserted by
+`scripts/windows_signing.py` and the workflow contract.
 Central output IDs/digests
 are rechecked against GitHub artifact metadata (digest, repository, run,
 revision, expiry and name); a dispatch that signs more than one executable
