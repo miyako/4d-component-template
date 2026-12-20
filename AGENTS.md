@@ -1038,7 +1038,11 @@ repository's release caller pinned at that commit on `main`, with
 `template.json.initialized` and a matching `cli`; a derived repository must
 first replace the canary's inherited identity guards and executable name, then
 prove the canary successfully signs and verifies before enabling the policy
-list. Central output IDs/digests
+list. A caller may pin a later central revision than the one enrolled here when
+it passes inputs that revision adds (for example `artifact-suffix`); advance the
+pin everywhere in the destination at once, because the same revision is also
+asserted by `scripts/windows_signing.py` and the workflow contract.
+Central output IDs/digests
 are rechecked against GitHub artifact metadata (digest, repository, run,
 revision, expiry and name); a dispatch that signs more than one executable
 marks each signing with one lowercase slug, which the central output appends
@@ -1051,6 +1055,40 @@ then passes the existing component compile/package/compiled-host gates;
 publication checks the final ZIP hash against the manifest. The component does
 not ship `.4DX` plug-ins; this policy does not sign `.4DZ` archives or any
 other executables.
+
+#### Windows ARM64 CLI releases (destination extension)
+
+`cli-universal-v1` builds `windows-x64` only, so a destination that must also
+ship a Windows ARM64 executable adds a fourth target on its own; nothing below
+is enforced by the template until the profile itself changes. The shape
+validated in a real release that had to ship three CLI assets
+(macOS universal, Windows x64, Windows ARM64) is:
+
+* register the target in `scripts/ci_config.py` (targets, executable suffix
+  `windows-arm64`, manifest/assembly rules, CI matrix) and in the selected
+  starter's target→toolchain map: `aarch64-pc-windows-msvc` for Rust,
+  `GOARCH=arm64` for Go, the MSVC ARM64 toolchain for C++. Build it on a native
+  `windows-11-arm` runner instead of cross-compiling, so the smoke vectors run
+  on the architecture being released.
+* stage that executable as its own unsigned artifact with a distinct name
+  (`windows-unsigned-arm64-<run>-<attempt>`) and pass a lowercase
+  `artifact-suffix` to the central signer, which then returns
+  `windows-signed-<run>-<attempt>-arm64`. That input does not exist in the
+  revision this template pins, so advancement is a repo-wide pin bump, not a
+  single-job edit, exactly as the paragraph above requires.
+* give the second executable its own stage/sign/verify chain and copy the x64
+  chain's `always() && needs.X.result == 'success'` gating verbatim. A skipped
+  signing job otherwise silently skips verification, compilation and
+  publication, which is the failure mode the two release-blocking stages below
+  are written about.
+* verify each architecture with its own `windows_signing.py finalize` run and
+  keep one central-signing proof per target inside that target's
+  `build-manifest.json`. A single proof must never cover two executables, and
+  `compile` must download both verified artifacts so a release cannot mix a
+  signed x64 binary with an unsigned ARM64 one.
+
+Repositories that ship only `windows-x64` keep the enforced three-target
+contract unchanged.
 `scripts/sign_release.py policy --root .` emits `apple_signing` without accessing
 secrets; the workflow passes credentials only to the policy-true stage.
 Merely registering secrets does not change policy, and no secret below is
