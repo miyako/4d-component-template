@@ -623,7 +623,7 @@ ZIP from its actual contents. Temporary keychain, certificate and owned mounts
 are cleaned on success or failure. Windows Authenticode signing is available
 for the bundled Windows CLI through the centrally controlled reusable workflow
 `miyako/4d-windows-signing/.github/workflows/sign-windows.yml` pinned at
-`64b109de5473650452815bffe045dc2006abfaf4`. It signs only the Windows `.exe`
+`8c4ca99b3b7b373683a15901226d9bc28b86f972`. It signs only the Windows `.exe`
 inside the component; this template does not ship a `.4DX` plug-in. The
 `release-policy.json` `windows_authenticode_versions` list defaults to empty
 (unsigned); opting in requires central repository/workflow authorization first.

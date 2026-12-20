@@ -690,11 +690,24 @@ checked-in file, `windows-signing.yml` (**Windows signing canary**), is
 inherited verbatim and is not a release entry point: it is the manual
 `workflow_dispatch`-only probe the central signing service's enrollment
 automation requires, it grants no default permission, pins the central signer
-at `@64b109de…`, and is inert in a template-derived repository until its four
+at `@8c4ca99…`, and is inert in a template-derived repository until its four
 identity guards, concurrency group and CLI executable name are replaced with the
 destination's own values. The frozen identity in its evidence check comes from
 `github.repository` / `github.repository_id` in the workflow environment, so the
-verification script itself needs no destination edit. `scripts/workflow_contract.py` pins that canary structurally
+verification script itself needs no destination edit.
+
+Two canary properties are not cosmetic. First, keep the pin at the inherited
+revision or a later one: enrollment records both GitHub OIDC subject formats as
+`oidc_subjects`, and an older signer revision that still requires a singular
+`oidc_subject` rejects a freshly enrolled repository with
+`Signing refused: Allowlist entry is incomplete` before Azure login. Second,
+build the canary's unsigned executable with the **same pinned toolchain as CI**.
+The inherited step calls `build_cli.py` on the runner's default toolchain, which
+only matches CI while the CLI builds there; a destination whose dependencies are
+toolchain-sensitive (an observed `ort-sys` build script panic resolving a
+`+directml` prebuilt under `stable` instead of the CI pin) builds in CI and
+panics in the canary. Mirror CI's toolchain steps in the canary whenever the
+destination changes the pin, and re-prove the canary after any such change. `scripts/workflow_contract.py` pins that canary structurally
 (trigger, permissions, concurrency, job chain, guard shape, pinned actions,
 `merge-multiple: true` and the exact `evidence.json` / `original/` / `signed/`
 layout) so a derived repository cannot weaken it while making it work. Do not
@@ -1029,7 +1042,7 @@ Build has no signing input.
 Windows signing stages only the native `Resources/bin/Windows/<cli>.exe`,
 passing the run-specific unsigned artifact ID and digest to
 `miyako/4d-windows-signing/.github/workflows/sign-windows.yml` pinned at
-`64b109de5473650452815bffe045dc2006abfaf4`. The central reusable workflow
+`8c4ca99b3b7b373683a15901226d9bc28b86f972`. The central reusable workflow
 enforces repository/workflow/event authorization before Azure login; no
 per-repository Azure secrets or direct caller OIDC are permitted. The template
 is currently not centrally authorized (the central policy authorizes Shadow
