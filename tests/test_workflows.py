@@ -222,6 +222,27 @@ class WorkflowTests(unittest.TestCase):
                 (self.root / ".github/workflows/build.yml").write_text(original)
 
 
+    def test_canary_evidence_identity_follows_the_workflow_environment(self):
+        # A derived repository replaced the four job guards but the evidence
+        # check still compared against the template's repository id, so its
+        # first canary run failed after successfully signing. The identity must
+        # come from the workflow environment instead of a second set of literals.
+        document = self.document("windows-signing")
+        evidence = document["jobs"]["verify"]["steps"][2]["env"]
+        self.assertEqual(evidence["CALLER_REPOSITORY"], "${{ github.repository }}")
+        self.assertEqual(evidence["CALLER_REPOSITORY_ID"], "${{ github.repository_id }}")
+        script = document["jobs"]["verify"]["steps"][2]["run"]
+        self.assertNotIn("4d-component-template", script)
+        self.assertNotIn("1441375997", script)
+        path = self.root / ".github/workflows/windows-signing.yml"
+        original = path.read_text(encoding="utf-8")
+        self.mutate("windows-signing", lambda d: d["jobs"]["verify"]["steps"][2]["env"]
+                    .pop("CALLER_REPOSITORY_ID"))
+        with self.assertRaisesRegex(ValueError, "environment"):
+            workflow_contract.validate(self.root)
+        path.write_text(original, encoding="utf-8")
+        self.assertEqual(workflow_contract.validate(self.root)["status"], "passed")
+
     def test_signing_canary_is_pinned_to_the_central_workflow(self):
         cases = (
             ("name", lambda d: d.update(name="Ad-hoc signing")),

@@ -152,7 +152,10 @@ CANARY_ACTIONS = {
 }
 # The canary is inherited verbatim, so its four guard values are checked for
 # shape only. A destination must still replace them with its own identity (and
-# the CLI name) before enrollment; until then every job is skipped.
+# the CLI name) before enrollment, and add its own central allowlist entry;
+# until then every job is skipped. The evidence check reads the repository
+# identity from the workflow environment, so a destination never has to edit
+# identity literals inside the verification script.
 CANARY_GUARD = re.compile(
     r"github\.repository == '[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_-]{0,79}' "
     r"&& github\.repository_id == '[1-9][0-9]*' "
@@ -243,6 +246,12 @@ def canary_workflow(document):
                 + CANARY_SIGNER_SHA)
             and evidence.get("CALLER_WORKFLOW_REF") == "${{ github.workflow_ref }}",
             "canary must bind its own and the central workflow revision")
+    # The signed evidence names the caller repository; bind it to the workflow
+    # environment so a derived repository cannot keep (or reintroduce) the
+    # template's identity literals inside the verification script.
+    require(evidence.get("CALLER_REPOSITORY") == "${{ github.repository }}"
+            and evidence.get("CALLER_REPOSITORY_ID") == "${{ github.repository_id }}",
+            "canary must read the caller identity from the workflow environment")
     script = verify_steps[2].get("run") or ""
     for relative in ("evidence.json", "original/{0}".format(executable.name),
                      "signed/{0}".format(executable.name)):

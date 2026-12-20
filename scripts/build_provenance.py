@@ -46,10 +46,16 @@ def commit(root):
     return lines[1]
 
 
-def record(root, target, executable, tested, toolchain):
+def record(root, target, executable, tested, toolchain, runtime=None):
+    """Write the manifest, binding an optional bundled runtime library beside it."""
     status = {"schema": 1, "target": target, "source_sha256": source_digest(root),
               "commit": commit(root), "binary_sha256": sha256(executable),
               "execution": "passed" if tested else "not_run", "toolchain": toolchain}
+    if runtime is not None:
+        library = Path(runtime)
+        if library.parent != Path(executable).parent:
+            raise ValueError("the bundled runtime library must sit beside its executable")
+        status["runtime"] = {"name": library.name, "sha256": sha256(library)}
     executable.with_name("build-manifest.json").write_text(json.dumps(status, indent=2) + "\n")
     return status
 
@@ -65,4 +71,19 @@ def verify(root, target, executable):
     if mismatched:
         raise ValueError("stale or mixed-source CLI build manifest ({}): {}".format(
             ", ".join(mismatched), target))
+    # A CLI may ship a runtime library beside the executable (for example a
+    # pinned ONNX Runtime or PDF renderer). The manifest names it, so every
+    # caller verifies it without knowing which dependency the feature bundles;
+    # a stale or substituted library is a mixed-source build.
+    bundled = status.get("runtime")
+    if bundled is not None:
+        name = bundled.get("name") if isinstance(bundled, dict) else None
+        if (not isinstance(name, str) or not name
+                or name != Path(name).name or name in {".", ".."}):
+            raise ValueError("invalid bundled runtime binding in the build manifest: " + target)
+        library = executable.with_name(name)
+        if (not library.is_file() or library.is_symlink()
+                or sha256(library) != bundled.get("sha256")):
+            raise ValueError("stale or mixed-source CLI runtime library ({}): {}".format(
+                name, target))
     return status

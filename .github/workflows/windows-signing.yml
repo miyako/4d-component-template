@@ -6,15 +6,16 @@ name: Windows signing canary
 # revision below and present on the default branch before
 # miyako/4d-windows-signing will enroll the repository.
 #
-# A derived repository must replace three things before it can use this file:
-#   * the four identity guards in every job (repository, repository_id,
-#     repository_owner_id, ref) with its own values;
-#   * the concurrency group;
-#   * the CLI executable name, which is template.json "cli" (unnamed here, so
-#     scripts/windows_signing.py does not apply to this canary: it builds the
-#     plain unsigned executable and lets the central service sign it).
-# Until then the guards are false everywhere except this template, so the
-# canary is inert in a destination rather than silently signing something.
+# A derived repository must replace, in this file, the four identity guards in
+# every job (repository, repository_id, repository_owner_id, ref), the
+# concurrency group and the CLI executable name (template.json "cli"; the
+# evidence check below reads the repository identity from the workflow
+# environment, so no further literals need editing). It must also add its own
+# entry to the central allowlist in miyako/4d-windows-signing
+# (policy/signing-policy.json) naming this canary and the release caller;
+# without that entry the central preflight stops with "Repository is not
+# explicitly allowlisted". Until the guards are replaced the canary is inert in
+# a destination rather than silently signing something.
 
 on:
   workflow_dispatch:
@@ -164,6 +165,8 @@ jobs:
       - name: Verify artifact layout, evidence, and file hashes
         env:
           CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+          CALLER_REPOSITORY: ${{ github.repository }}
+          CALLER_REPOSITORY_ID: ${{ github.repository_id }}
           CENTRAL_WORKFLOW_REF: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@64b109de5473650452815bffe045dc2006abfaf4
         run: |
           python3 - <<'PY'
@@ -191,8 +194,8 @@ jobs:
           source = evidence.get("source") or {}
           if (
               evidence.get("schema_version") != 1
-              or source.get("repository") != "miyako/4d-component-template"
-              or str(source.get("repository_id")) != "1441375997"
+              or source.get("repository") != os.environ["CALLER_REPOSITORY"]
+              or str(source.get("repository_id")) != os.environ["CALLER_REPOSITORY_ID"]
               or str(source.get("owner_id")) != "1725068"
               or source.get("workflow_ref") != os.environ["CALLER_WORKFLOW_REF"]
               or source.get("service_workflow_ref") != os.environ["CENTRAL_WORKFLOW_REF"]
