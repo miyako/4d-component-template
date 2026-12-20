@@ -49,6 +49,20 @@ class BumpReleaseTests(unittest.TestCase):
         return {str(p.relative_to(self.root)): p.read_bytes()
                 for p in self.root.rglob("*") if p.is_file() and ".git" not in p.parts}
 
+    def test_decoded_version_assertion_is_rewritten_or_rejected(self):
+        self.configure("go")
+        cli_test = self.root / "tests/test_cli.py"
+        header = cli_test.read_text()
+        cli_test.write_text(header + '        self.assertEqual(value["version"], "0.1.0")\n')
+        bump_release.apply(self.root, "1.2.3")
+        self.assertIn('value["version"], "1.2.3"', cli_test.read_text())
+        # An assertion shape the bounded surface registry cannot rewrite must
+        # fail the bump instead of leaving a stale literal for the next Build.
+        bumped = self.root / "tests/test_cli.py"
+        bumped.write_text(bumped.read_text() + 'PLACEHOLDER = "1.2.3"\n')
+        with self.assertRaisesRegex(ValueError, "stale component version literal"):
+            bump_release.plan(self.root, "1.2.4")
+
     def extensions(self, surfaces):
         path = self.root / "workflow-contract.json"
         value = json.loads(path.read_text())
