@@ -90,7 +90,10 @@ def plan(root, version, repository=None):
             updates[str(relative)] = after
 
     def literal(relative, pattern, *, required=False, placeholders=()):
-        before = read(relative)
+        # Compose with earlier surfaces for the same file: reading it again from
+        # disk would discard a pending rewrite (a file can carry both a protocol
+        # payload literal and a decoded version assertion).
+        before = updates.get(str(relative), read(relative))
         matches = [match for match in re.finditer(pattern, before, re.MULTILINE)
                    if match["version"] not in placeholders]
         if required and not matches:
@@ -185,6 +188,10 @@ def plan(root, version, repository=None):
     literal(component / "Documentation/Classes" / (feature + ".md"), protocol, required=True)
     # The independent Python CLI test also contains a literal --version response.
     literal("tests/test_cli.py", protocol, required=True)
+    # A destination may also assert the decoded version, which is not a protocol
+    # payload literal; register it so it cannot go stale silently.
+    literal("tests/test_cli.py",
+            r'\bvalue\["version"\]\s*,\s*"(?P<version>[^"\r\n]*)"')
 
     def payload(value, *, placeholder=False):
         if isinstance(value, dict) and "version" in value and type(value.get("protocol")) is int and value["protocol"] == 1:
@@ -283,6 +290,14 @@ def plan(root, version, repository=None):
                 raise ValueError("inconsistent literal version surface: " + relative)
             after = re.sub(pattern, lambda match: prefix + version + suffix, before)
         save(relative, before, after)
+    # Version-bearing test files must not keep a stale exact literal. An
+    # unregistered assertion shape (for example assertEqual(value["version"],
+    # "0.1.0")) would otherwise survive a bump and fail every native CLI job of
+    # the next Build instead of failing here.
+    stale = re.compile(r'"' + re.escape(old) + r'"')
+    for relative in ("tests/test_cli.py", "tests/cli-contract.json"):
+        if old != version and stale.search(updates.get(relative, read(relative))):
+            raise ValueError(f"stale component version literal remains in {relative}")
     return config, updates
 
 

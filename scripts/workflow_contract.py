@@ -143,7 +143,7 @@ def yaml_document(path):
 
 
 CANARY_NAME = "Windows signing canary"
-CANARY_SIGNER_SHA = "64b109de5473650452815bffe045dc2006abfaf4"
+CANARY_SIGNER_SHA = "8c4ca99b3b7b373683a15901226d9bc28b86f972"
 CANARY_ACTIONS = {
     "checkout": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
     "python": "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065",
@@ -438,7 +438,7 @@ def validate(root=ROOT):
             and stage_steps[5].get("uses") == "actions/upload-artifact@v4",
             "Windows signer input must be an exact, run-attempt-bound unsigned executable")
     signer = build["jobs"]["windows_sign"]
-    signer_sha = "64b109de5473650452815bffe045dc2006abfaf4"
+    signer_sha = "8c4ca99b3b7b373683a15901226d9bc28b86f972"
     require(signer.get("if") == "needs.preflight.outputs.windows_signing == 'true'"
             and signer.get("uses") == (
                 "miyako/4d-windows-signing/.github/workflows/sign-windows.yml@" + signer_sha)
